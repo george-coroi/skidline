@@ -728,12 +728,19 @@ function numberTexture(plate){   // plate: the white door panel; without it, jus
   roofNum.rotation.set(-Math.PI/2,0,Math.PI); roofNum.position.set(0,1.433,-0.62); body.add(roofNum);   // reads upright from behind
   const doorMat=new THREE.MeshStandardMaterial({map:numberTexture(true),transparent:true,roughness:0.4});
   const sideWin=extrudeShape(s=>{s.moveTo(0.38,0.99);s.lineTo(-0.24,1.33);s.lineTo(-0.95,1.34);s.lineTo(-1.55,1.02);s.lineTo(-1.55,0.99)},0.012,0.004,1);
-  // swollen arches: sloped ends and a big soft bevel, so they read as part of the body, not boxes stuck on
-  const flare=top=>extrudeShape(s=>{s.moveTo(0.78,-0.08);s.lineTo(0.58,top);s.lineTo(-0.58,top);s.lineTo(-0.78,-0.08);s.lineTo(-0.483,-0.08);s.absarc(0,0,0.49,Math.PI+0.17,-0.17,true)},0.32,0.07,4), flareF=flare(0.37), flareR=flare(0.48);
+  // swollen arches: a band swept round the wheel that rises smoothly out of the body side and is fullest at the lip,
+  // wider low down and slim over the top (an eyebrow), with its top kept under the bonnet/deck line
+  const archGeo=(s,cz,ylim)=>{const R0=0.47,H=0.15,N=28,pos=[],idx=[],sm=u=>u*u*(3-2*u);
+    const rows=[[-0.02,-0.08],[0,0.85],[0.03,1]]; for(let k=1;k<=6;k++)rows.push([null,k/6]);
+    for(let i=0;i<=N;i++){const th=-0.12+(Math.PI+0.24)*i/N, R1=R0+0.07+0.25*Math.pow(Math.max(0,1-Math.sin(th)),0.8), end=0.3+0.7*sm(Math.min(1,Math.min(th+0.12,Math.PI+0.12-th)/0.45));
+      for(const [dr,v] of rows){const r=dr===null?R0+0.03+(R1-R0-0.03)*v:R0+dr, x=dr===null?H*(1-sm(v)):v<0?v:H*v;
+        pos.push(s*(0.895+x*end),Math.min(ylim,0.42+Math.sin(th)*r),cz+Math.cos(th)*r)}}
+    const K=rows.length; for(let i=0;i<N;i++)for(let k=0;k<K-1;k++){const a=i*K+k,b=a+K;s>0?idx.push(a,b,a+1,b,b+1,a+1):idx.push(a,a+1,b,b,a+1,b+1)}
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();return g};
   for(const s of[-1,1]){
     add(sideWin,glass,s*0.725,0,0);                                              // side windows
     add(rbox(0.016,0.33,0.08,0.005),paint,s*0.729,1.17,-0.62);                   // B pillar
-    add(flareF,paint,s*0.94,0.42,1.33); add(flareR,paint,s*0.94,0.42,-1.33);     // arches
+    add(archGeo(s,1.33,0.87),paint); add(archGeo(s,-1.33,0.93),paint);          // arches
     add(rbox(0.06,0.13,1.2,0.025),black,s*0.92,0.4,0);                           // sills between the arches
     add(rbox(0.012,0.1,2.8,0.004),white,s*0.904,0.75,-0.05);                     // bold side stripe
     add(rbox(0.012,0.025,2.8,0.004),black,s*0.904,0.675,-0.05);                  // and its pinstripe
