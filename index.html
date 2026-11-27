@@ -88,7 +88,7 @@ kbd{font-family:inherit;border:1px solid var(--line);padding:0 5px}
   <button class="btn" id="openEditor">Track editor <small>draw your own</small></button>
   <div class="row"><input id="code" maxlength="6000" placeholder="Stage code" aria-label="Stage code"><button class="btn" id="go">Drive</button></div>
   <div class="swatches" id="swatches">Car</div>
-  <div class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows drive · <kbd>Space</kbd> handbrake · <kbd>R</kbd> back on road (+5s) · <kbd>C</kbd> camera · <kbd>M</kbd> sound · <kbd>Esc</kbd> menu. Controllers work too. Trees and rocks are solid.</div>
+  <div class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows drive · <kbd>Space</kbd> handbrake · <kbd>R</kbd> back on road (+5s) · <kbd>C</kbd> camera · <kbd>M</kbd> sound · <kbd>Q</kbd> graphics quality · <kbd>Esc</kbd> menu. Controllers work too. Trees and rocks are solid.</div>
 </div></div>
 
 <div class="screen" id="done"><div class="card">
@@ -117,7 +117,13 @@ kbd{font-family:inherit;border:1px solid var(--line);padding:0 5px}
 
 <script type="module">
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const $ = s => document.querySelector(s);
 const W = 5, STEP = 2;            // road half-width, metres between road samples
@@ -217,11 +223,11 @@ function makeTrack(code){
 const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
 renderer.setPixelRatio(Math.min(devicePixelRatio,1.5)); renderer.setSize(innerWidth,innerHeight);   // 2x pixel ratio was the biggest GPU cost
 renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
-renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.35;
+renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.1;
 document.body.prepend(renderer.domElement);
 const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,0.5,1200);
 // golden hour: a low, warm sun for long shadows, and a cool sky fill so the shade stays blue rather than grey
-const hemi=new THREE.HemisphereLight(0xa9c6ff,0x444444,1.15); scene.add(hemi);
+const hemi=new THREE.HemisphereLight(0xa9c6ff,0x444444,0.35);   // most fill light now comes from the sky environment map scene.add(hemi);
 const sun=new THREE.DirectionalLight(0xffc68a,3.1); scene.add(sun,sun.target);
 const GOLD=new THREE.Color(0xffcf9a);
 const windU={value:0};
@@ -231,9 +237,16 @@ function windy(m,amt=0.05){   // trees and grass sway: shift vertices sideways b
   m.customProgramCacheKey=()=>'wind'+amt; return m;
 }
 // gradient sky dome and a ring of far hills; both follow the camera so they always look infinitely far away
-const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:{top:{value:new THREE.Color()},bottom:{value:new THREE.Color()}},
-  vertexShader:'varying float h;void main(){h=normalize(position).y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader:'uniform vec3 top;uniform vec3 bottom;varying float h;void main(){gl_FragColor=vec4(mix(bottom,top,smoothstep(0.,.45,h)),1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}'});
+const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:{top:{value:new THREE.Color()},bottom:{value:new THREE.Color()},sunD:{value:new THREE.Vector3(-70,52,62).normalize()},glow:{value:new THREE.Color(0xffc68a)}},
+  vertexShader:'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  // gradient plus a soft glow and a bright disc around the sun
+  fragmentShader:'uniform vec3 top;uniform vec3 bottom;uniform vec3 sunD;uniform vec3 glow;varying vec3 d;void main(){float h=d.y;vec3 c=mix(bottom,top,smoothstep(0.,.5,h));float s=max(dot(normalize(d),sunD),0.);c+=glow*(pow(s,8.)*0.35+pow(s,64.)*0.6)+vec3(1.,.95,.85)*smoothstep(.9985,.9992,s)*4.;gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}'});
+const pmrem=new THREE.PMREMGenerator(renderer), envScene=new THREE.Scene(); let envRT=null;
+function updateEnvironment(){   // reflections and soft sky light come from the same sky the player sees
+  envScene.children.length=0; envScene.add(new THREE.Mesh(new THREE.SphereGeometry(100,32,16),skyMat));
+  const ground=new THREE.Mesh(new THREE.CircleGeometry(100,24).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:hemi.groundColor})); ground.position.y=-2; envScene.add(ground);
+  envRT?.dispose(); envRT=pmrem.fromScene(envScene,0,0.1,500); scene.environment=envRT.texture;
+}
 const sky=new THREE.Mesh(new THREE.SphereGeometry(1000,32,16),skyMat); sky.renderOrder=-2; sky.frustumCulled=false; scene.add(sky);
 const hillsMat=new THREE.MeshBasicMaterial({color:0xffffff,fog:false,depthWrite:false}); let hills=null;
 function makeHills(biome,r){
@@ -260,8 +273,35 @@ function placeSun(x,y,z){
   sunC.copy(sunX).multiplyScalar(a).addScaledVector(sunY,b).addScaledVector(sunDir,c);
   sun.target.position.copy(sunC); sun.position.copy(sunC).addScaledVector(sunDir,150);
 }
-addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(state==='editor')drawEditor()});
-const mat=c=>new THREE.MeshStandardMaterial({color:c,flatShading:true,roughness:0.9});
+// post-processing: soft contact shading (GTAO) and a gentle bloom on lights and the sun; Q switches quality, and it drops by itself if FPS is low
+const composer=new EffectComposer(renderer,new THREE.WebGLRenderTarget(innerWidth,innerHeight,{type:THREE.HalfFloatType,samples:4}));
+composer.addPass(new RenderPass(scene,camera));
+const gtao=new GTAOPass(scene,camera,innerWidth,innerHeight); gtao.blendIntensity=0.85;
+gtao.updateGtaoMaterial({radius:2.2,distanceExponent:1.4,thickness:2,scale:1.2,samples:12}); composer.addPass(gtao);
+const bloom=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),0.22,0.5,0.95); composer.addPass(bloom);
+composer.addPass(new OutputPass());
+let quality=store.get('quality')||'high';
+function setQuality(q){quality=q;store.set('quality',q);gtao.enabled=bloom.enabled=q==='high';renderer.setPixelRatio(Math.min(devicePixelRatio,q==='high'?1.5:1));resize()}
+function resize(){renderer.setSize(innerWidth,innerHeight);composer.setPixelRatio(renderer.getPixelRatio());composer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(state==='editor')drawEditor()}
+addEventListener('resize',resize);
+const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:0.8});
+// fine surface detail: a tiling speckle texture that multiplies the vertex colours of grass, gravel and tarmac
+function detailTexture(seed,dots,size,contrast){
+  const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d'),r=rngFrom(seed);
+  g.fillStyle='#e6e6e6';g.fillRect(0,0,256,256);
+  for(let i=0;i<dots;i++){const v=Math.floor(230+(r()-0.55)*contrast),x=r()*256,y=r()*256,s=size*(0.4+r());g.fillStyle=`rgb(${v},${v},${v})`;
+    for(const ox of[0,-256,256])for(const oy of[0,-256,256]){g.beginPath();g.ellipse(x+ox,y+oy,s,s*(0.5+r()*0.6),r()*3,0,7);g.fill()}}
+  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return t;
+}
+const grassTex=detailTexture('grass',2600,1.6,90), gravelTex=detailTexture('gravel',1800,2.2,120);
+// soften a primitive: nudge its vertices by smooth noise, weld seams and recompute smooth normals
+function organic(geo,amt,seed){
+  geo.deleteAttribute('uv'); geo.deleteAttribute('normal'); geo=mergeVertices(geo,1e-3); const p=geo.attributes.position;
+  for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),n=Math.sin(x*3.1+seed)*Math.cos(y*2.7+seed*1.3)*Math.sin(z*3.3+seed*0.7);p.setXYZ(i,x*(1+n*amt),y*(1+n*amt*0.6),z*(1+n*amt))}
+  geo.computeVertexNormals(); return geo;
+}
+// darken a geometry toward its base (cheap baked occlusion for foliage)
+function shadeByHeight(geo,y0,y1,dark=0.55){geo=geo.index?geo:geo;const p=geo.attributes.position,c=new Float32Array(p.count*3);for(let i=0;i<p.count;i++){const k=dark+(1-dark)*clamp((p.getY(i)-y0)/(y1-y0),0,1);c[i*3]=c[i*3+1]=c[i*3+2]=k}geo.setAttribute('color',new THREE.BufferAttribute(c,3));return geo}
 
 let stage=null, track=null, obstacles=new Map();
 const sharedMat=new THREE.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:1});
@@ -272,46 +312,51 @@ function buildStage(tr){
   const horizon=new THREE.Color(biome.sky).lerp(GOLD,0.3);   // warm haze at the horizon; fog uses the same colour so they meet cleanly
   scene.background=horizon.clone(); scene.fog=new THREE.Fog(horizon,120,560);
   skyMat.uniforms.top.value.set(biome.top); skyMat.uniforms.bottom.value.copy(horizon); makeHills(biome,r); hillsMat.color.lerp(horizon,0.35);
-  hemi.groundColor.set(biome.low);
+  hemi.groundColor.set(biome.low); updateEnvironment();
   const ground=new THREE.Color(biome.ground), lowC=new THREE.Color(biome.low), hiC=new THREE.Color(biome.hi), rockC=new THREE.Color(biome.rock), tmpCol=new THREE.Color();
 
-  // road: 5 strips across (verge, edge, centre, edge, verge)
-  const across=[-W-1.2,-W,-W+1.3,W-1.3,W,W+1.2], lift=[-0.25,0.05,0.05,0.05,0.05,-0.25];
-  const pos=[],col=[];
-  for(let i=0;i<n;i++){
-    const rc=new THREE.Color(SURF[surf[i]].col);
-    for(let c=0;c<5;c++){
-      const v=(k,a)=>[px[k]+tz[k]*across[a],py[k]+lift[a],pz[k]-tx[k]*across[a]];
-      const L0=v(i,c),R0=v(i,c+1),L1=v(i+1,c),R1=v(i+1,c+1);
-      pos.push(...L0,...L1,...R0,...R0,...L1,...R1);
-      const base=c===0||c===4?rc.clone().lerp(ground,0.5):c===2?rc:rc.clone().multiplyScalar(0.86);
-      const f=1+0.035*Math.sin(i*0.045)+0.02*Math.sin(i*0.17);   // slow, smooth variation (per-quad noise made ladder stripes)
-      for(let q=0;q<6;q++) col.push(base.r*f,base.g*f,base.b*f);
+  // road: one smooth strip with shared vertices; colours across give verges, worn edges, two darker wheel ruts and a lighter crown
+  const across=[-W-1.6,-W,-2.3,-1.0,0,1.0,2.3,W,W+1.6], lift=[-0.4,0.05,0.07,0.06,0.1,0.06,0.07,0.05,-0.4], shadeA=[0,0.9,1,0.8,1.06,0.8,1,0.9,0];
+  const A=across.length, rp=[],rc=[],ru=[],ri=[], vergeC=new THREE.Color();
+  for(let i=0;i<=n;i++){
+    const base=new THREE.Color(SURF[surf[i]].col), f=1+0.03*Math.sin(i*0.045)+0.02*Math.sin(i*0.17);
+    for(let a=0;a<A;a++){
+      rp.push(px[i]+tz[i]*across[a],py[i]+lift[a],pz[i]-tx[i]*across[a]); ru.push(across[a]/4,i*STEP/5);
+      const c=shadeA[a]?base.clone().multiplyScalar(shadeA[a]*f):vergeC.copy(base).lerp(lowC,0.55);
+      rc.push(c.r,c.g,c.b);
+      if(i<n&&a<A-1){const q=i*A+a;ri.push(q,q+A,q+1,q+1,q+A,q+A+1)}
     }
   }
-  stage.add(meshFrom(pos,col));
+  const roadGeo=new THREE.BufferGeometry(); roadGeo.setAttribute('position',new THREE.Float32BufferAttribute(rp,3)); roadGeo.setAttribute('color',new THREE.Float32BufferAttribute(rc,3));
+  roadGeo.setAttribute('uv',new THREE.Float32BufferAttribute(ru,2)); roadGeo.setIndex(ri); roadGeo.computeVertexNormals();
+  const road=new THREE.Mesh(roadGeo,new THREE.MeshStandardMaterial({vertexColors:true,map:gravelTex,roughness:0.88})); road.receiveShadow=true; stage.add(road);
 
   // terrain grid, heights follow the nearest bit of road
   let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;
   for(let i=0;i<=n;i++){x0=Math.min(x0,px[i]);x1=Math.max(x1,px[i]);z0=Math.min(z0,pz[i]);z1=Math.max(z1,pz[i])}
   x0-=200;x1+=200;z0-=200;z1+=200;
-  const cell=8, nx=Math.ceil((x1-x0)/cell), nz=Math.ceil((z1-z0)/cell), hs=new Float32Array((nx+1)*(nz+1));
+  // terrain: a smooth indexed grid (shared vertices, smooth normals); heights follow the nearest bit of road
+  const cell=6, nx=Math.ceil((x1-x0)/cell), nz=Math.ceil((z1-z0)/cell), NX=nx+1, hs=new Float32Array(NX*(nz+1)), ds=new Float32Array(NX*(nz+1));
   for(let j=0;j<=nz;j++)for(let i=0;i<=nx;i++){
     const x=x0+i*cell,z=z0+j*cell; let best=1e18,bk=0;
     for(let k=0;k<=n;k+=3){const dx=x-px[k],dz=z-pz[k],d=dx*dx+dz*dz;if(d<best){best=d;bk=k}}
-    hs[j*(nx+1)+i]=heightAt(x,z,py[bk],Math.sqrt(best));
+    ds[j*NX+i]=Math.sqrt(best); hs[j*NX+i]=heightAt(x,z,py[bk],ds[j*NX+i])-(ds[j*NX+i]<W+1?0.6:0);   // tuck the ground under the road
   }
-  const tp=[],tc=[], H=(i,j)=>[x0+i*cell,hs[j*(nx+1)+i],z0+j*cell];
-  for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){
-    const a=H(i,j),b=H(i+1,j),c=H(i,j+1),d=H(i+1,j+1);
-    tp.push(...a,...c,...b,...b,...c,...d);
-    // colour by height (valleys darker, rises lighter) and slope (steep = rock), plus soft patches; a cell shares one colour
-    const cx=a[0]+4,cz=a[2]+4, patch=0.5+0.5*Math.sin(cx*0.017+Math.sin(cz*0.011)*2)*Math.cos(cz*0.014);
-    const hAvg=(a[1]+b[1]+c[1]+d[1])/4, slope=(Math.max(a[1],b[1],c[1],d[1])-Math.min(a[1],b[1],c[1],d[1]))/cell;
-    tmpCol.copy(lowC).lerp(hiC,clamp((hAvg+4)/22+patch*0.25-0.1,0,1)).lerp(rockC,clamp((slope-0.45)*2.5,0,1));
-    for(let q=0;q<6;q++)tc.push(tmpCol.r,tmpCol.g,tmpCol.b);
+  const tp=new Float32Array(NX*(nz+1)*3), tc=new Float32Array(NX*(nz+1)*3), tu=new Float32Array(NX*(nz+1)*2), ti=[];
+  const H=(i,j)=>hs[clamp(j,0,nz)*NX+clamp(i,0,nx)];
+  for(let j=0;j<=nz;j++)for(let i=0;i<=nx;i++){
+    const v=j*NX+i, x=x0+i*cell, z=z0+j*cell, h=hs[v];
+    tp[v*3]=x; tp[v*3+1]=h; tp[v*3+2]=z; tu[v*2]=x/9; tu[v*2+1]=z/9;
+    // colour by height (valleys darker, rises lighter), slope (steep = rock), soft patches, and a worn band beside the road
+    const patch=0.5+0.5*Math.sin(x*0.017+Math.sin(z*0.011)*2)*Math.cos(z*0.014), slope=Math.hypot(H(i+1,j)-H(i-1,j),H(i,j+1)-H(i,j-1))/(2*cell);
+    tmpCol.copy(lowC).lerp(hiC,clamp((h+4)/22+patch*0.25-0.1,0,1)).lerp(rockC,clamp((slope-0.35)*2.5,0,1));
+    tmpCol.lerp(lowC,clamp(1-(ds[v]-W-2)/10,0,0.35));
+    tc[v*3]=tmpCol.r; tc[v*3+1]=tmpCol.g; tc[v*3+2]=tmpCol.b;
+    if(i<nx&&j<nz)ti.push(v,v+NX,v+1,v+1,v+NX,v+NX+1);
   }
-  stage.add(meshFrom(tp,tc));
+  const tg=new THREE.BufferGeometry(); tg.setAttribute('position',new THREE.BufferAttribute(tp,3)); tg.setAttribute('color',new THREE.BufferAttribute(tc,3));
+  tg.setAttribute('uv',new THREE.BufferAttribute(tu,2)); tg.setIndex(ti); tg.computeVertexNormals();
+  const terrain=new THREE.Mesh(tg,new THREE.MeshStandardMaterial({vertexColors:true,map:grassTex,roughness:0.95})); terrain.receiveShadow=true; stage.add(terrain);
 
   // trees and rocks beside the road (solid: they go into the obstacle grid)
   const zones=[{x:px[tr.start],z:pz[tr.start],r:24}];   // crowd areas and the start (menu showroom), kept clear of trees
@@ -359,25 +404,33 @@ function buildStage(tr){
   const trees=place(750,W+9,95,(x,y,z)=>({x,y,z,s:0.6+r()*0.7,ry:r()*6.3,kind:r()<0.3?1:0,c:null}));
   const kindA=trees.filter(t=>!t.kind), kindB=trees.filter(t=>t.kind);
   kindA.forEach(t=>t.c=shade(biome.tree,0.08));
+  // smooth, slightly irregular shapes with baked darkening toward the base read as premium rather than low poly
+  const leaf=amt=>windy(new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:0.85}),amt);
+  const bark=c=>new THREE.MeshStandardMaterial({color:c,roughness:0.95});
+  const trunk=(r0,r1,h)=>new THREE.CylinderGeometry(r0,r1,h,9).translate(0,h/2,0);
+  const blobCrown=(r0,y,seed)=>organic(new THREE.IcosahedronGeometry(r0,3),0.12,seed).translate(0,y,0);
   if(biome.blob){
-    instanced(mergeGeometries([new THREE.IcosahedronGeometry(2.2,0).translate(0,3.2,0),new THREE.IcosahedronGeometry(1.5,0).translate(1.1,4.4,0.3)]),windy(mat(0xffffff),0.03),kindA);
-    instanced(new THREE.CylinderGeometry(0.3,0.4,2,5).translate(0,1,0),mat(0x5a4030),kindA);
-    kindB.forEach(t=>t.c=shade(0x5f8a4c,0.06));   // cactus: a trunk and two arms
-    instanced(mergeGeometries([new THREE.CylinderGeometry(0.42,0.48,5,7).translate(0,2.5,0),new THREE.CylinderGeometry(0.3,0.3,1.6,6).translate(0.9,2.6,0),new THREE.CylinderGeometry(0.3,0.3,1.8,6).translate(1.2,3.3,0),new THREE.CylinderGeometry(0.28,0.28,1.4,6).translate(-0.8,3.0,0),new THREE.CylinderGeometry(0.28,0.28,1.4,6).translate(-1.05,3.6,0)]),mat(0xffffff),kindB);
+    instanced(shadeByHeight(mergeGeometries([blobCrown(2.2,3.4,1),blobCrown(1.5,4.5,2).translate(1.1,0,0.3),blobCrown(1.3,4.0,3).translate(-1,0,-0.4)]),1.5,5.5),leaf(0.03),kindA);
+    instanced(trunk(0.25,0.38,2.4),bark(0x6a4a34),kindA);
+    kindB.forEach(t=>t.c=shade(0x5f8a4c,0.06));   // cactus: a trunk and two arms with rounded tops
+    const arm=(x,y0,h,r)=>[new THREE.CylinderGeometry(r,r,h,10).translate(x,y0+h/2,0),new THREE.SphereGeometry(r,10,6,0,Math.PI*2,0,Math.PI/2).translate(x,y0+h,0)];
+    const cactus=mergeGeometries([...arm(0,0,5,0.45),...arm(1.0,2.3,1.6,0.3),...arm(-0.9,2.8,1.3,0.28),new THREE.CylinderGeometry(0.3,0.3,1.0,10).rotateZ(Math.PI/2).translate(0.5,2.4,0),new THREE.CylinderGeometry(0.28,0.28,0.9,10).rotateZ(Math.PI/2).translate(-0.45,2.9,0)].map(g=>{g.deleteAttribute('uv');return g}));
+    instanced(cactus,new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.7}),kindB);
   } else {
-    const pine=mergeGeometries([new THREE.ConeGeometry(2.6,4.2,7).translate(0,3.6,0),new THREE.ConeGeometry(2.0,3.6,7).translate(0,5.6,0),new THREE.ConeGeometry(1.3,2.8,7).translate(0,7.4,0)]);
+    const tier=(r0,h,y,seed)=>organic(new THREE.ConeGeometry(r0,h,14,3),0.06,seed).translate(0,y,0);
+    const pine=shadeByHeight(mergeGeometries([tier(2.7,3.6,3.4,1),tier(2.2,3.2,5.0,2),tier(1.7,2.8,6.5,3),tier(1.1,2.4,7.9,4)]),1.5,9.2,0.5);
     const all=biome.name==='Alpine'?trees:kindA; all.forEach(t=>t.c??=shade(biome.tree,0.08));
-    instanced(pine,windy(mat(0xffffff),0.035),all);
-    instanced(new THREE.CylinderGeometry(0.3,0.4,2,5).translate(0,1,0),mat(0x5a4030),all);
-    if(biome.name==='Alpine') instanced(mergeGeometries([new THREE.ConeGeometry(1.0,1.5,7).translate(0,8.1,0),new THREE.ConeGeometry(1.75,0.6,7).translate(0,6.6,0)]),windy(mat(0xf4f7fa),0.035),all,false);   // snow on the tips
+    instanced(pine,leaf(0.035),all);
+    instanced(trunk(0.22,0.34,2.2),bark(0x5a4030),all);
+    if(biome.name==='Alpine') instanced(mergeGeometries([tier(1.05,1.3,8.3,5),organic(new THREE.ConeGeometry(1.85,0.5,14,1),0.06,6).translate(0,6.55,0)]),windy(new THREE.MeshStandardMaterial({color:0xf4f7fa,roughness:0.6}),0.035),all,false);   // snow on the tips
     else{ // birches: pale trunk and a rounded light crown
       kindB.forEach(t=>t.c=shade(0x7da443,0.1));
-      instanced(mergeGeometries([new THREE.IcosahedronGeometry(1.7,0).translate(0,5.0,0),new THREE.IcosahedronGeometry(1.2,0).translate(0.6,6.2,0.2)]),windy(mat(0xffffff),0.05),kindB);
-      instanced(new THREE.CylinderGeometry(0.14,0.2,4.6,5).translate(0,2.3,0),mat(0xe6e1d4),kindB);
+      instanced(shadeByHeight(mergeGeometries([blobCrown(1.7,5.0,7),blobCrown(1.25,6.1,8).translate(0.6,0,0.2),blobCrown(1.1,5.5,9).translate(-0.7,0,-0.3)]),3.6,7),leaf(0.05),kindB);
+      instanced(trunk(0.13,0.19,4.8),bark(0xe6e1d4),kindB);
     }
   }
   if(biome.tuft){   // grass tufts along the verges: cheap detail that makes the road edge read at speed
-    const tuft=mergeGeometries([0,1,2].map(k=>new THREE.ConeGeometry(0.12,0.9,3).rotateZ((k-1)*0.35).translate((k-1)*0.18,0.45,0)));
+    const tuft=mergeGeometries([0,1,2,3,4].map(k=>new THREE.ConeGeometry(0.06,0.7+(k%2)*0.3,4).rotateZ((k-2)*0.28).translate((k-2)*0.1,0.4,(k%2-0.5)*0.12)));
     const tufts=place(2600,W+1.2,26,(x,y,z)=>({x,y:y+0.1,z,s:0.6+r()*0.9,ry:r()*6.3,c:shade(biome.tuft,0.12)}));
     instanced(tuft,windy(mat(0xffffff),0.12),tufts,false);
   }
@@ -400,7 +453,7 @@ function buildStage(tr){
     g.position.set(px[k]+tz[k]*(W+2.2)*s,py[k]-0.1,pz[k]-tx[k]*(W+2.2)*s); g.rotation.y=Math.atan2(tx[k],tz[k])+Math.PI; stage.add(g);
   }}
   const rocks=place(280,W+2.5,40,(x,y,z)=>({x,y,z,s:0.4+r()*1.8,ry:r()*6.3}));
-  instanced(new THREE.DodecahedronGeometry(1,0),mat(biome.blob?0xa2633a:0x8a8a86),rocks);
+  instanced(organic(new THREE.IcosahedronGeometry(1,2),0.22,11).scale(1,0.7,1),new THREE.MeshStandardMaterial({color:biome.blob?0xa2633a:0x8a8a86,roughness:0.9}),rocks);
   rocks.forEach(t=>solid(t.x,t.z,0.85*t.s));
   // marker posts every 20 m, red on the outside of bends so you can read the corner from above
   const posts=[],redPosts=[];
@@ -445,50 +498,61 @@ function arch(tr,i,colour,checker=false){
 }
 
 // ---------- car ----------
-const paint=mat(COLOURS[clamp(+store.get('colour')||0,0,COLOURS.length-1)]);
+// glossy clear-coat paint picks up the sky reflection, which is most of what makes the car read as premium
+const paint=new THREE.MeshPhysicalMaterial({color:COLOURS[clamp(+store.get('colour')||0,0,COLOURS.length-1)],roughness:0.32,metalness:0.15,clearcoat:1,clearcoatRoughness:0.06});
 const carRoot=new THREE.Group(), body=new THREE.Group(); carRoot.rotation.order='YXZ'; carRoot.add(body); scene.add(carRoot);
 const fronts=[],spins=[], brakeMat=new THREE.MeshStandardMaterial({color:0x5a0d0d,emissive:0xff2a1a,emissiveIntensity:0.2});
 let trauma=0;   // 0..1 camera shake amount, added by crashes
 let mud=0; const mudMat=new THREE.MeshStandardMaterial({color:0x6b5236,transparent:true,opacity:0,roughness:1,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
-// side profile (length along x, height along y) extruded across the car's width, then turned to face +z
-function extrudeSide(points,width,bevel=0.05){
-  const s=new THREE.Shape(); points.forEach(([z,y],i)=>i?s.lineTo(z,y):s.moveTo(z,y));
-  return new THREE.ExtrudeGeometry(s,{depth:width-bevel*2,bevelEnabled:true,bevelSize:bevel,bevelThickness:bevel,bevelSegments:1,steps:1}).translate(0,0,-(width-bevel*2)/2).rotateY(-Math.PI/2);
+// side profile drawn with curves (length along x, height along y), extruded across the width with a rounded bevel, then turned to face +z
+function extrudeShape(draw,width,bevel){
+  const s=new THREE.Shape(); draw(s);
+  return new THREE.ExtrudeGeometry(s,{depth:width-bevel*2,bevelEnabled:true,bevelSize:bevel,bevelThickness:bevel,bevelSegments:5,curveSegments:18,steps:1}).translate(0,0,-(width-bevel*2)/2).rotateY(-Math.PI/2);
 }
 function numberTexture(){
-  const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');
-  g.fillStyle='#f4efe6';g.beginPath();g.arc(64,64,58,0,7);g.fill();g.fillStyle='#151714';g.font='bold 78px "Russo One",system-ui,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('27',64,70);
-  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;
+  const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
+  g.fillStyle='#f4efe6';g.beginPath();g.arc(128,128,118,0,7);g.fill();g.fillStyle='#151714';g.font='bold 150px "Russo One",system-ui,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('27',128,138);
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return t;
 }
 {
-  const add=(geo,m,x=0,y=0,z=0,p=body)=>{const o=new THREE.Mesh(geo,m);o.position.set(x,y,z);o.castShadow=true;p.add(o);return o};
-  const black=mat(0x18191b), white=mat(0xf4efe6), glass=new THREE.MeshStandardMaterial({color:0x34495a,roughness:0.2,metalness:0.1,flatShading:true});
-  // lower body: low nose, bonnet rising to the screen, short rear deck
-  add(extrudeSide([[-2.05,0.32],[1.95,0.32],[2.12,0.5],[2.06,0.74],[1.05,0.95],[-1.75,1.0],[-2.1,0.86]],1.72),paint);
-  // cabin: raked windscreen and rear window
-  add(extrudeSide([[-1.45,0.98],[0.78,0.98],[0.12,1.56],[-1.08,1.58],[-1.5,1.05]],1.52,0.04),glass);
-  add(new THREE.BoxGeometry(1.44,0.07,1.12),paint,0,1.61,-0.48);                                  // roof panel
-  const num=new THREE.Mesh(new THREE.PlaneGeometry(0.85,0.85),new THREE.MeshStandardMaterial({map:numberTexture(),transparent:true,roughness:0.6}));
-  num.rotation.set(-Math.PI/2,0,Math.PI); num.position.set(0,1.655,-0.48); body.add(num);                    // race number, readable from the high camera
+  const add=(geo,m,x=0,y=0,z=0,p=body)=>{const o=new THREE.Mesh(geo,m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;p.add(o);return o};
+  const rbox=(w,h,d,r=0.05)=>new RoundedBoxGeometry(w,h,d,3,Math.min(r,w/2-0.001,h/2-0.001,d/2-0.001));
+  const black=new THREE.MeshStandardMaterial({color:0x141517,roughness:0.55}), white=new THREE.MeshPhysicalMaterial({color:0xf4efe6,roughness:0.35,clearcoat:1,clearcoatRoughness:0.08});
+  const glass=new THREE.MeshPhysicalMaterial({color:0x16212b,roughness:0.04,metalness:0.3,clearcoat:1,clearcoatRoughness:0.02});
+  const chrome=new THREE.MeshStandardMaterial({color:0xc4c8cc,metalness:1,roughness:0.22});
+  // lower body: rounded nose, bonnet sweeping up to the screen, short rear deck
+  add(extrudeShape(s=>{s.moveTo(-2.02,0.32);s.lineTo(1.9,0.32);s.quadraticCurveTo(2.16,0.34,2.14,0.58);s.quadraticCurveTo(2.1,0.8,1.62,0.86);
+    s.quadraticCurveTo(1.2,0.92,0.9,0.98);s.lineTo(-1.6,1.02);s.quadraticCurveTo(-2.06,1.02,-2.1,0.8);s.quadraticCurveTo(-2.1,0.4,-2.02,0.32)},1.74,0.12),paint);
+  // cabin: raked windscreen, curved roof line, sloping rear window
+  add(extrudeShape(s=>{s.moveTo(-1.42,0.98);s.lineTo(0.82,0.98);s.quadraticCurveTo(0.42,1.38,0.12,1.55);s.quadraticCurveTo(-0.45,1.64,-1.02,1.58);s.quadraticCurveTo(-1.36,1.42,-1.42,0.98)},1.5,0.1),glass);
+  add(extrudeShape(s=>{s.moveTo(0.08,1.56);s.quadraticCurveTo(-0.45,1.66,-1.0,1.6);s.lineTo(-1.0,1.66);s.quadraticCurveTo(-0.45,1.72,0.08,1.62)},1.4,0.04),paint);  // roof skin
+  const num=new THREE.Mesh(new THREE.PlaneGeometry(0.8,0.8),new THREE.MeshStandardMaterial({map:numberTexture(),transparent:true,roughness:0.4}));
+  num.rotation.set(-Math.PI/2,0,Math.PI); num.position.set(0,1.735,-0.45); body.add(num);                     // race number, readable from the high camera
   for(const s of[-1,1]){
-    for(const z of[1.33,-1.33]) add(new THREE.BoxGeometry(0.3,0.26,1.12),paint,s*0.92,0.78,z);   // flared wheel arches
-    add(new THREE.BoxGeometry(0.03,0.16,3.0),white,s*0.885,0.72,0);                                // side stripe
-    add(new THREE.BoxGeometry(0.035,0.22,3.4),mudMat,s*0.89,0.45,0);                               // mud builds up here
-    add(new THREE.BoxGeometry(0.22,0.14,0.05),new THREE.MeshBasicMaterial({color:0xfff2b0}),s*0.55,0.62,2.11); // headlights
-    add(new THREE.CylinderGeometry(0.12,0.12,0.08,10).rotateX(Math.PI/2),new THREE.MeshBasicMaterial({color:0xfff6d0}),s*0.28,0.7,2.12); // spot lamps
-    add(new THREE.BoxGeometry(0.34,0.14,0.05),brakeMat,s*0.62,0.82,-2.1);                          // brake lights
-    add(new THREE.BoxGeometry(0.16,0.1,0.12),paint,s*0.83,1.08,0.62);                               // mirrors
-    add(new THREE.BoxGeometry(0.3,0.32,0.03),black,s*0.92,0.36,-1.85);                              // mud flaps
-    add(new THREE.BoxGeometry(0.06,0.26,0.18),black,s*0.62,1.22,-1.92);                             // wing stands
+    for(const z of[1.33,-1.33]) add(rbox(0.32,0.3,1.16,0.12),paint,s*0.9,0.76,z);                           // flared wheel arches
+    add(rbox(0.03,0.15,3.0,0.012),white,s*0.885,0.7,0);                                                      // side stripe
+    add(new THREE.BoxGeometry(0.035,0.22,3.4),mudMat,s*0.89,0.45,0);                                        // mud builds up here
+    add(rbox(0.3,0.13,0.06,0.03),new THREE.MeshBasicMaterial({color:0xfff2b0}),s*0.56,0.64,2.1);            // headlights
+    add(new THREE.CylinderGeometry(0.12,0.12,0.09,20).rotateX(Math.PI/2),new THREE.MeshBasicMaterial({color:0xfff6d0}),s*0.27,0.72,2.14); // spot lamps
+    add(new THREE.TorusGeometry(0.12,0.018,8,20),chrome,s*0.27,0.72,2.19);                                  // lamp rims
+    add(rbox(0.36,0.13,0.06,0.03),brakeMat,s*0.62,0.82,-2.1);                                                // brake lights
+    add(rbox(0.16,0.11,0.13,0.04),paint,s*0.84,1.1,0.64);                                                    // mirrors
+    add(rbox(0.3,0.32,0.03,0.012),black,s*0.92,0.36,-1.86);                                                  // mud flaps
+    add(rbox(0.06,0.26,0.18,0.02),black,s*0.62,1.22,-1.92);                                                  // wing stands
   }
-  add(new THREE.BoxGeometry(0.5,0.02,1.35),white,0,0.99,1.32);                                      // bonnet stripe
-  add(new THREE.BoxGeometry(0.42,0.1,0.42),black,0,1.0,0.95);                                       // bonnet scoop
-  add(new THREE.BoxGeometry(1.86,0.07,0.46),black,0,1.38,-1.95);                                    // rear wing
-  add(new THREE.BoxGeometry(1.7,0.16,0.08),black,0,0.42,2.12);                                      // front splitter
-  const wg=new THREE.CylinderGeometry(0.4,0.4,0.36,12).rotateZ(Math.PI/2), wm=mat(0x1a1a1a), hub=new THREE.CylinderGeometry(0.2,0.2,0.38,8).rotateZ(Math.PI/2), hm=mat(0xd9d4c8);
+  add(rbox(0.5,0.02,1.3,0.008),white,0,0.985,1.28);                                                          // bonnet stripe
+  add(rbox(0.44,0.11,0.44,0.05),black,0,1.0,0.9);                                                            // bonnet scoop
+  add(rbox(1.9,0.07,0.48,0.03),paint,0,1.38,-1.95);                                                          // rear wing
+  add(rbox(1.72,0.14,0.1,0.04),black,0,0.42,2.12);                                                           // front splitter
+  add(new THREE.CylinderGeometry(0.05,0.05,0.25,12).rotateX(Math.PI/2),chrome,0.55,0.38,-2.12);             // exhaust
+  // wheels: rubber tyre with a rounded shoulder, and a metal rim
+  const tyre=new THREE.TorusGeometry(0.31,0.11,10,28).rotateY(Math.PI/2), tread=new THREE.CylinderGeometry(0.41,0.41,0.22,28).rotateZ(Math.PI/2);
+  const rim=new THREE.CylinderGeometry(0.25,0.25,0.3,20).rotateZ(Math.PI/2), rubber=new THREE.MeshStandardMaterial({color:0x1b1b1c,roughness:0.92});
   for(const [x,z,f] of[[-0.92,1.33,1],[0.92,1.33,1],[-0.92,-1.33,0],[0.92,-1.33,0]]){
-    const pivot=new THREE.Group(); pivot.position.set(x,0.4,z); carRoot.add(pivot);
-    const spin=new THREE.Group(); pivot.add(spin); const w=new THREE.Mesh(wg,wm); w.castShadow=true; spin.add(w,new THREE.Mesh(hub,hm)); spins.push(spin); if(f)fronts.push(pivot);
+    const pivot=new THREE.Group(); pivot.position.set(x,0.42,z); carRoot.add(pivot);
+    const spin=new THREE.Group(); pivot.add(spin);
+    for(const [g,m] of[[tyre,rubber],[tread,rubber],[rim,chrome]]){const w=new THREE.Mesh(g,m);w.castShadow=true;spin.add(w)}
+    spins.push(spin); if(f)fronts.push(pivot);
   }
 }
 const car={x:0,z:0,y:0,h:0,vx:0,vz:0,yawV:0,steer:0,idx:0,d:0,surf:'gravel',vf:0,vr:0,pitch:0,throttle:0,hand:false};
@@ -496,17 +560,19 @@ const car={x:0,z:0,y:0,h:0,vx:0,vz:0,yawV:0,steer:0,idx:0,d:0,surf:'gravel',vf:0
 function locate(x,z,hint){let best=1e18,bi=hint;for(let i=Math.max(0,hint-30),e=Math.min(track.n,hint+30);i<=e;i++){const dx=x-track.px[i],dz=z-track.pz[i],d=dx*dx+dz*dz;if(d<best){best=d;bi=i}}return bi}
 function placeCar(i){
   const t=track; car.idx=i; car.x=t.px[i]; car.z=t.pz[i]; car.h=Math.atan2(t.tx[i],t.tz[i]); car.vx=car.vz=car.yawV=car.steer=car.vf=car.vr=car.vy=0; car.air=false;
-  car.y=ground(); car.pitch=car.roadPitch;
+  car.y=car.gy=ground(); car.pitch=car.roadPitch;
 }
 function ground(){
   const t=track, i=car.idx=locate(car.x,car.z,car.idx), j=Math.min(i+1,t.n);
   const dx=car.x-t.px[i], dz=car.z-t.pz[i];
   car.d=dx*t.tz[i]-dz*t.tx[i];
   const along=clamp((dx*t.tx[i]+dz*t.tz[i])/STEP,-1,1), yRoad=along>=0?t.py[i]+(t.py[j]-t.py[i])*along:t.py[i]+(t.py[i]-t.py[Math.max(i-1,0)])*along;
-  const off=Math.abs(car.d)>W+0.3;
+  const ad=Math.abs(car.d), off=ad>W+0.3;
   car.surf=off?'off':t.surf[i];
   car.roadPitch=Math.atan2(t.py[j]-t.py[Math.max(i-1,0)],STEP*2);
-  return off?Math.max(yRoad-0.45,t.heightAt(car.x,car.z,t.py[i],Math.abs(car.d))):yRoad+0.05;   // ground height under the car
+  // the verge slopes gently down from the road edge, so crossing it never makes a sudden step
+  const edge=clamp((ad-W)/1.6,0,1), verge=yRoad+0.05-edge*edge*(3-2*edge)*0.4;
+  return ad<=W?yRoad+0.05:Math.max(verge,t.heightAt(car.x,car.z,t.py[i],ad));   // ground height under the car
 }
 const GRAV=24;
 function land(hit){
@@ -545,10 +611,13 @@ function step(dt,inp){
     car.pitch+=(clamp(Math.atan2(car.vy,Math.max(8,Math.abs(vf)))*0.7,-0.5,0.4)-car.pitch)*Math.min(1,2.5*dt);
     if(car.y<=gy){const hit=-car.vy;car.y=gy;car.vy=0;car.air=false;land(hit)}
   } else {
-    const pred=car.y+car.vy*dt-GRAV*dt*dt;
-    if(gy<pred-0.04&&Math.abs(vf)>6){car.air=true;car.airT=0;car.y=pred;car.vy-=GRAV*dt}
-    else{car.vy=clamp((gy-car.y)/dt,-30,30);car.y=gy;car.pitch+=(car.roadPitch-car.pitch)*Math.min(1,12*dt)}
+    // on the ground, vertical speed is how fast the ground under the car is rising (the road edge is smooth, so no steps),
+    // and the car only takes off when the ground falls away clearly (a real ledge or kicker), not on small bumps or off road
+    const vg=(gy-car.gy)/dt;   // how fast the ground under the car is moving up or down
+    if(car.surf!=='off'&&vf>8&&vg-car.vy<-3){car.air=true;car.airT=0;car.y+=car.vy*dt;car.vy-=GRAV*dt}   // ground suddenly falls away: take off
+    else{car.vy=clamp(vg,-30,12);car.y=gy;car.pitch+=(car.roadPitch-car.pitch)*Math.min(1,12*dt)}
   }
+  car.gy=gy;
   car.puddle=!car.air&&puddles.some(p=>Math.abs(p.i-car.idx)<4&&Math.hypot(car.x-p.x,car.z-p.z)<p.r);
   const lim=W+22;                                         // soft wall so you can't leave the stage
   if(Math.abs(car.d)>lim){
@@ -668,6 +737,7 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyR'&&state==='race')resetCar();
   if(e.code==='KeyC')camMode^=1;
   if(e.code==='KeyF')$('#fps').hidden^=1;
+  if(e.code==='KeyQ'){setQuality(quality==='high'?'low':'high');say('Graphics '+quality.toUpperCase(),1.5)}
   if(e.code==='KeyM'){muted=!muted;store.set('muted',muted?'1':'0')}
   if(e.code==='Escape'&&state!=='menu'&&state!=='editor')(track?.custom&&fromEditor?openEditor:showMenu)();
   if(state==='editor'&&(e.ctrlKey||e.metaKey)&&e.code==='KeyZ'){ed.pts.pop();saveDraft();drawEditor()}
@@ -834,18 +904,22 @@ if(first){
   const b=document.createElement('button'); b.className='btn main'; b.textContent=first.custom?"Play your friend's custom track":'Play challenge '+c; b.onclick=()=>startStage(c);
   $('#challenge').append(b); $('#daily').classList.remove('main');
 }
+setQuality(quality);
 track=first||makeTrack(dailyCode()); buildStage(track); placeCar(track.start); showMenu();
 if(first)history.replaceState(null,'','?stage='+encodeURIComponent(first.code));
 
 // ---------- main loop ----------
-let last=performance.now(), acc=0, camH=car.h, orbit=0, fpsN=0, fpsT=0;
+let last=performance.now(), acc=0, camH=car.h, orbit=0, fpsN=0, fpsT=0, slow=0, autoDropped=false;
 const prev={x:car.x,y:car.y,z:car.z,h:car.h,pitch:car.pitch};
 const camPos=new THREE.Vector3(), look=new THREE.Vector3();
 camera.position.set(car.x,car.y+20,car.z-20);
 function frame(now){
   const dt=Math.min(0.05,(now-last)/1000); last=now;
   if(state==='editor')return;
-  fpsN++; fpsT+=dt; if(fpsT>=0.5){$('#fps').textContent=Math.round(fpsN/fpsT)+' FPS';fpsN=fpsT=0}
+  fpsN++; fpsT+=dt;
+  if(fpsT>=0.5){const fps=fpsN/fpsT;$('#fps').textContent=Math.round(fps)+' FPS · '+quality.toUpperCase();fpsN=fpsT=0;
+    // if the computer can't keep up while racing, drop to low quality once rather than stutter
+    slow=state==='race'&&fps<40?slow+1:0; if(slow>=6&&quality==='high'&&!autoDropped){autoDropped=true;setQuality('low');say('Graphics set to LOW for smoothness · Q to change',3)}}
   const inp=readInput(), H=1/120;
   windU.value=now/1000; animateCrowd(now/1000);
   if(state==='race'||state==='done'){
@@ -924,10 +998,10 @@ function frame(now){
     if(msgTimer>0){msgTimer-=dt;if(msgTimer<=0)$('#msg').textContent=''}
   }
   sky.position.copy(camera.position); if(hills)hills.position.set(camera.position.x,P.y-8,camera.position.z);
-  renderer.render(scene,camera);
+  composer.render();
 }
 renderer.setAnimationLoop(frame);
-window.__skid={get track(){return track},placeCar,car,get state(){return state},startStage,encodeCustom,ed,openEditor,drawEditor};   // handle for automated tests
+window.__skid={get track(){return track},placeCar,setQuality,car,get state(){return state},startStage,encodeCustom,ed,openEditor,drawEditor};   // handle for automated tests
 </script>
 </body>
 </html>
