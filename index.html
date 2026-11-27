@@ -6,67 +6,81 @@
 <title>Skidline</title>
 <meta name="description" content="An original browser rally game. Slide through generated stages, build your own tracks and challenge friends with a link.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Russo+One&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap" rel="stylesheet">
 <style>
-:root{--ink:#f4efe6;--dim:#f4efe699;--accent:#ff7a1a;--panel:#151714ee;--line:#f4efe622}
+/* one type family, three widths: wide for display and numbers, normal for reading, narrow capitals for labels */
+:root{--ink:#f2eee6;--dim:#f2eee6a8;--accent:#ff7a1a;--panel:#0d0e0ced;--line:#f2eee61f;--wide:125%;--narrow:75%;--ease:cubic-bezier(.16,1,.3,1)}
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{height:100%;overflow:hidden;background:#151714;color:var(--ink);font-family:'Russo One',system-ui,sans-serif}
+[hidden]{display:none!important}
+html,body{height:100%;overflow:hidden;background:#0d0e0c;color:var(--ink);font-family:Archivo,system-ui,sans-serif;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+::selection{background:var(--accent);color:#14110d}
 canvas{display:block}
 button,input{font:inherit;color:inherit}
-.hud{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .4s;text-shadow:0 2px 0 #0009}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.hud{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .4s;text-shadow:0 1px 3px #000c}
 .hud.on{opacity:1}
-#intro,#finishFlash{position:fixed;left:0;right:0;pointer-events:none;text-align:center;opacity:0;transform:translateY(12px);transition:opacity .5s,transform .5s;text-shadow:0 3px 0 #0008}
+#intro,#finishFlash{position:fixed;left:0;right:0;pointer-events:none;text-align:center;opacity:0;transform:translateY(14px);transition:opacity .7s var(--ease),transform .7s var(--ease);text-shadow:0 2px 14px #0009}
 #intro{bottom:14%}
-#intro b{display:block;font-size:64px;letter-spacing:.06em;font-weight:400}
-#intro span{font-family:system-ui,sans-serif;font-size:16px;color:var(--ink);opacity:.85}
-#finishFlash{top:38%;font-size:84px;color:var(--accent)}
+#intro b{display:block;font-size:clamp(40px,7vw,76px);font-weight:900;font-stretch:var(--wide);letter-spacing:-.02em;line-height:1}
+#intro span{display:block;margin-top:12px;font-size:12px;font-weight:700;font-stretch:var(--narrow);letter-spacing:.18em;text-transform:uppercase;opacity:.9}
+#finishFlash{top:38%;font-size:clamp(48px,8vw,92px);font-weight:900;font-stretch:var(--wide);letter-spacing:-.02em}
 #intro.on,#finishFlash.on{opacity:1;transform:none}
-#time{position:absolute;top:22px;left:50%;transform:translateX(-50%);font-size:36px;letter-spacing:.02em}
-#msg{position:absolute;top:66px;left:50%;transform:translateX(-50%);font-size:18px;color:var(--accent);white-space:nowrap}
-#count{position:absolute;top:38%;left:50%;transform:translate(-50%,-50%);font-size:120px;color:var(--accent)}
-#speed{position:absolute;right:24px;bottom:18px;font-size:52px;text-align:right;line-height:1}
-#speed small{display:block;font-size:13px;color:var(--dim);letter-spacing:.15em}
-#surface{position:absolute;left:24px;bottom:22px;font-size:14px;color:var(--dim);letter-spacing:.15em}
-#target{position:absolute;right:24px;top:26px;font-size:14px;color:var(--dim);letter-spacing:.1em;text-align:right;line-height:1.6}
-#fps{position:absolute;left:24px;top:26px;font-size:13px;color:var(--dim)}
-#bar{position:absolute;top:10px;left:24px;right:24px;height:4px;background:#0006}
+#time{position:absolute;top:24px;left:50%;transform:translateX(-50%);font-size:34px;font-weight:800;font-stretch:var(--wide);letter-spacing:-.01em}
+#msg{position:absolute;top:70px;left:50%;transform:translateX(-50%);font-size:12px;font-weight:800;font-stretch:var(--narrow);letter-spacing:.2em;text-transform:uppercase;color:var(--accent);white-space:nowrap}
+#count{position:absolute;top:38%;left:50%;transform:translate(-50%,-50%);font-size:140px;font-weight:900;font-stretch:var(--wide)}
+#speed{position:absolute;right:28px;bottom:22px;font-size:58px;font-weight:800;font-stretch:var(--wide);text-align:right;line-height:1;letter-spacing:-.03em}
+#speed small{display:block;margin-top:6px;font-size:11px;font-weight:700;font-stretch:var(--narrow);color:var(--dim);letter-spacing:.22em}
+#surface{position:absolute;left:28px;bottom:26px;font-size:11px;font-weight:700;font-stretch:var(--narrow);color:var(--dim);letter-spacing:.22em}
+#target{position:absolute;right:28px;top:26px;font-size:12px;font-weight:700;font-stretch:var(--narrow);color:var(--dim);letter-spacing:.12em;text-align:right;line-height:1.75}
+#fps{position:absolute;left:28px;top:26px;font-size:12px;color:var(--dim)}
+#bar{position:absolute;top:10px;left:28px;right:28px;height:3px;background:#0005}
 #fill{height:100%;width:0;background:var(--accent)}
-.tick{position:absolute;top:-3px;width:2px;height:10px;background:var(--ink)}
-.screen{position:fixed;inset:0;display:grid;place-items:center start;padding:16px 16px 16px max(16px,6vw);background:linear-gradient(90deg,#0b0c0bd9 0%,#0b0c0b80 34%,#0000 62%);
-  opacity:0;visibility:hidden;transition:opacity .45s,visibility .45s}
+.tick{position:absolute;top:-3px;width:1px;height:9px;background:var(--ink)}
+/* menus: a full-height rail on the left, the car stays in view on the right */
+.screen{position:fixed;inset:0;display:flex;background:linear-gradient(90deg,#0d0e0c80,#0d0e0c00 60%);opacity:0;visibility:hidden;transition:opacity .45s,visibility .45s}
 .screen.on{opacity:1;visibility:visible}
-.card{width:min(420px,100%);background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--accent);padding:28px;max-height:100%;overflow:auto;transform:translateX(-18px);transition:transform .45s cubic-bezier(.2,.8,.2,1)}
+.card{width:min(460px,100%);height:100%;overflow:auto;display:flex;flex-direction:column;justify-content:center;padding:48px 40px;background:var(--panel);border-right:1px solid var(--line);
+  transform:translateX(-24px);transition:transform .8s var(--ease);scrollbar-width:thin;scrollbar-color:#f2eee633 transparent}
 .screen.on .card{transform:none}
-@media (max-width:760px){.screen{place-items:end center;padding:16px;background:linear-gradient(180deg,#0000 30%,#0b0c0bd9 75%)}}
-#stageInfo{font-family:system-ui,sans-serif;font-size:13px;color:var(--dim);margin:-10px 0 16px;letter-spacing:.02em}
-h1{font-size:64px;line-height:.95;letter-spacing:.02em}
-h1 span{color:var(--accent)}
-h2{font-size:26px;margin-bottom:4px}
-.sub{color:var(--dim);font-family:system-ui,sans-serif;font-size:14px;margin:8px 0 22px;line-height:1.45}
-.btn{display:block;width:100%;text-align:left;background:#f4efe60d;border:1px solid var(--line);padding:14px 16px;margin-top:8px;cursor:pointer;font-size:17px}
-.btn:hover,.btn:focus-visible{border-color:var(--accent);outline:none}
-.btn.main{background:var(--accent);color:#151714;border-color:var(--accent)}
-.btn small{float:right;opacity:.7;font-size:13px;margin-top:3px}
-.row{display:flex;gap:8px;margin-top:8px}
-.row input{flex:1;min-width:0;background:#0006;border:1px solid var(--line);padding:12px 14px}
-.row .btn{width:auto;margin:0}
-.swatches{display:flex;gap:8px;margin-top:18px;align-items:center;font-size:13px;color:var(--dim)}
-.sw{width:26px;height:26px;border:2px solid transparent;cursor:pointer}
-.sw.on{border-color:var(--ink)}
-.keys{margin-top:20px;font-family:system-ui,sans-serif;font-size:13px;color:var(--dim);line-height:1.7}
-kbd{font-family:inherit;border:1px solid var(--line);padding:0 5px}
-.big{font-size:48px;color:var(--accent);margin:6px 0}
-.splits{font-family:system-ui,sans-serif;font-size:14px;color:var(--dim);line-height:1.6;margin-bottom:14px}
+@media (max-width:760px){.screen{align-items:flex-end;background:linear-gradient(180deg,#0000 40%,#0d0e0c99)}
+  .card{width:100%;height:auto;max-height:74%;justify-content:flex-start;padding:24px 20px 28px;border-right:0;border-top:1px solid var(--line);transform:translateY(24px)}}
+h1{font-size:clamp(40px,4vw,56px);font-weight:900;font-stretch:var(--wide);line-height:.9;letter-spacing:-.03em;text-transform:uppercase}
+h2{font-size:30px;font-weight:800;font-stretch:var(--wide);letter-spacing:-.02em;line-height:1}
+.sub{color:var(--dim);font-size:15px;margin:16px 0 28px;line-height:1.5;max-width:36ch}
+#stageInfo{font-size:11px;font-weight:700;font-stretch:var(--narrow);color:var(--dim);letter-spacing:.18em;text-transform:uppercase;padding:12px 0;border-top:1px solid var(--line);margin-bottom:16px}
+.btn{display:flex;align-items:baseline;justify-content:space-between;gap:12px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:16px 2px;cursor:pointer;font-size:16px;font-weight:700;
+  transition:color .2s,background-color .2s,padding .35s var(--ease)}
+.btn:hover{color:var(--accent);padding-left:8px}
+.btn.main{background:var(--accent);color:#14110d;border:0;padding:18px;margin-bottom:4px}
+.btn.main:hover{background:#ff8f3d;color:#14110d;padding-left:24px}
+.btn small{font-size:11px;font-weight:700;font-stretch:var(--narrow);letter-spacing:.16em;text-transform:uppercase;opacity:.72}
+.row{display:flex;gap:8px;margin-top:16px}
+.row input{flex:1;min-width:0;background:#f2eee60a;border:1px solid var(--line);padding:12px 14px;font-weight:600;caret-color:var(--accent)}
+.row input::placeholder{color:var(--dim)}
+.row input:focus{border-color:var(--accent);outline:none}
+.row .btn{width:auto;margin:0;border:1px solid var(--line);padding:12px 18px}
+.row .btn:hover{padding-left:18px;border-color:var(--accent)}
+.swatches{display:flex;gap:10px;margin-top:24px;align-items:center;font-size:11px;font-weight:700;font-stretch:var(--narrow);letter-spacing:.18em;text-transform:uppercase;color:var(--dim)}
+.sw{width:22px;height:22px;border:0;border-radius:50%;cursor:pointer;box-shadow:inset 0 0 0 1px #0005;transition:box-shadow .2s}
+.sw:first-of-type{margin-left:6px}
+.sw.on{box-shadow:0 0 0 2px #0d0e0c,0 0 0 4px var(--ink)}
+.keys{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:9px 12px;align-items:center;margin-top:28px;padding-top:20px;border-top:1px solid var(--line);font-size:13px;color:var(--dim)}
+kbd{justify-self:start;font:inherit;font-size:11px;font-weight:700;font-stretch:var(--narrow);letter-spacing:.08em;color:var(--ink);border:1px solid #f2eee633;border-bottom-width:2px;border-radius:3px;padding:2px 6px;white-space:nowrap}
+.note{margin-top:14px;font-size:12px;color:var(--dim);line-height:1.5}
+.big{font-size:60px;font-weight:900;font-stretch:var(--wide);letter-spacing:-.03em;margin:18px 0 10px}
+.splits{font-size:13px;color:var(--dim);line-height:1.8;margin-bottom:22px}
 #editor{position:fixed;inset:0;display:none;background:#1b1e1a}
 #editor.on{display:block}
 #edCanvas{width:100%;height:100%;cursor:crosshair}
 .edbar{position:absolute;left:16px;right:16px;top:16px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;pointer-events:none}
 .edbar>*{pointer-events:auto}
-.edbar .btn{width:auto;margin:0;padding:9px 12px;font-size:14px;background:var(--panel)}
+.edbar .btn{width:auto;margin:0;padding:9px 12px;font-size:13px;background:var(--panel);border:1px solid var(--line)}
+.edbar .btn:hover{padding-left:12px;border-color:var(--accent)}
 .edbar .btn.on{border-color:var(--accent);color:var(--accent)}
-.edbar .btn.main{background:var(--accent);color:#151714}
+.edbar .btn.main{background:var(--accent);color:#14110d;border-color:var(--accent)}
 .edbar .sep{width:10px}
-#edInfo{position:absolute;left:16px;bottom:16px;right:16px;font-family:system-ui,sans-serif;font-size:13px;color:var(--dim);line-height:1.6;pointer-events:none}
+#edInfo{position:absolute;left:16px;bottom:16px;right:16px;font-size:13px;color:var(--dim);line-height:1.6;pointer-events:none}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 </head>
@@ -79,7 +93,7 @@ kbd{font-family:inherit;border:1px solid var(--line);padding:0 5px}
 
 <div id="intro"></div><div id="finishFlash"></div>
 <div class="screen on" id="menu"><div class="card">
-  <h1>SKID<span>LINE</span></h1>
+  <h1>Skidline</h1>
   <p class="sub">Original rally stages built from a code. Same code, same stage, so send it to a friend and race the clock.</p>
   <div id="stageInfo"></div>
   <div id="challenge"></div>
@@ -88,7 +102,9 @@ kbd{font-family:inherit;border:1px solid var(--line);padding:0 5px}
   <button class="btn" id="openEditor">Track editor <small>draw your own</small></button>
   <div class="row"><input id="code" maxlength="6000" placeholder="Stage code" aria-label="Stage code"><button class="btn" id="go">Drive</button></div>
   <div class="swatches" id="swatches">Car</div>
-  <div class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows drive · <kbd>Space</kbd> handbrake · <kbd>R</kbd> back on road (+5s) · <kbd>C</kbd> camera · <kbd>M</kbd> sound · <kbd>Q</kbd> graphics quality · <kbd>Esc</kbd> menu. Controllers work too. Trees and rocks are solid.</div>
+  <div class="keys"><kbd>WASD</kbd><span>Drive (or arrows)</span><kbd>Space</kbd><span>Handbrake</span><kbd>R</kbd><span>Back on road, +5 s</span><kbd>C</kbd><span>Camera</span>
+    <kbd>M</kbd><span>Sound</span><kbd>Q</kbd><span>Graphics quality</span><kbd>Esc</kbd><span>Menu</span></div>
+  <p class="note">Controllers work too. Trees and rocks are solid.</p>
 </div></div>
 
 <div class="screen" id="done"><div class="card">
@@ -124,6 +140,9 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+// the race number, signs and banners are drawn with the web font, so wait for it (but never more than 1.5 s)
+await Promise.race([document.fonts.ready.then(()=>document.fonts.load('900 80px Archivo')),new Promise(r=>setTimeout(r,1500))]).catch(()=>{});
 
 const $ = s => document.querySelector(s);
 const W = 5, STEP = 2;            // road half-width, metres between road samples
@@ -280,6 +299,10 @@ const gtao=new GTAOPass(scene,camera,innerWidth,innerHeight); gtao.blendIntensit
 gtao.updateGtaoMaterial({radius:2.2,distanceExponent:1.4,thickness:2,scale:1.2,samples:12}); composer.addPass(gtao);
 const bloom=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),0.22,0.5,0.95); composer.addPass(bloom);
 composer.addPass(new OutputPass());
+// final grade, so the whole frame reads as one look: gentle contrast curve, warm highlights, cool shadows, soft vignette
+composer.addPass(new ShaderPass({uniforms:{tDiffuse:{value:null}},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:'uniform sampler2D tDiffuse;varying vec2 vUv;void main(){vec3 c=texture2D(tDiffuse,vUv).rgb;float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,.94);c=mix(c,c*c*(3.-2.*c),.18);'+
+  'c+=vec3(.03,.012,-.025)*l+vec3(-.01,.004,.02)*(1.-l);vec2 q=vUv-.5;c*=1.-dot(q,q)*.42;gl_FragColor=vec4(clamp(c,0.,1.),1.);}'}));
 let quality=store.get('quality')||'high';
 function setQuality(q){quality=q;store.set('quality',q);gtao.enabled=bloom.enabled=q==='high';renderer.setPixelRatio(Math.min(devicePixelRatio,q==='high'?1.5:1));resize()}
 function resize(){renderer.setSize(innerWidth,innerHeight);composer.setPixelRatio(renderer.getPixelRatio());composer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(state==='editor')drawEditor()}
@@ -313,16 +336,17 @@ function buildStage(tr){
   scene.background=horizon.clone(); scene.fog=new THREE.Fog(horizon,120,560);
   skyMat.uniforms.top.value.set(biome.top); skyMat.uniforms.bottom.value.copy(horizon); makeHills(biome,r); hillsMat.color.lerp(horizon,0.35);
   hemi.groundColor.set(biome.low); updateEnvironment();
-  const ground=new THREE.Color(biome.ground), lowC=new THREE.Color(biome.low), hiC=new THREE.Color(biome.hi), rockC=new THREE.Color(biome.rock), tmpCol=new THREE.Color();
+  const ground=new THREE.Color(biome.ground), lowC=new THREE.Color(biome.low), hiC=new THREE.Color(biome.hi), rockC=new THREE.Color(biome.rock), tmpCol=new THREE.Color(), dryC=hiC.clone().lerp(new THREE.Color(0xb9a46a),0.55);
 
   // road: one smooth strip with shared vertices; colours across give verges, worn edges, two darker wheel ruts and a lighter crown
-  const across=[-W-1.6,-W,-2.3,-1.0,0,1.0,2.3,W,W+1.6], lift=[-0.4,0.05,0.07,0.06,0.1,0.06,0.07,0.05,-0.4], shadeA=[0,0.9,1,0.8,1.06,0.8,1,0.9,0];
-  const A=across.length, rp=[],rc=[],ru=[],ri=[], vergeC=new THREE.Color();
+  // the outer edge is grass-coloured and slopes under the terrain, so gravel fades into grass through a loose verge instead of ending in a hard line
+  const across=[-W-2.4,-W-0.9,-W+0.3,-2.3,-1.0,0,1.0,2.3,W-0.3,W+0.9,W+2.4], lift=[-0.6,-0.15,0.05,0.07,0.06,0.1,0.06,0.07,0.05,-0.15,-0.6], shadeA=[0,-1,0.86,1,0.8,1.06,0.8,1,0.86,-1,0];
+  const A=across.length, rp=[],rc=[],ru=[],ri=[], vergeC=new THREE.Color(), grassEdge=lowC.clone().lerp(hiC,0.2);
   for(let i=0;i<=n;i++){
     const base=new THREE.Color(SURF[surf[i]].col), f=1+0.03*Math.sin(i*0.045)+0.02*Math.sin(i*0.17);
     for(let a=0;a<A;a++){
       rp.push(px[i]+tz[i]*across[a],py[i]+lift[a],pz[i]-tx[i]*across[a]); ru.push(across[a]/4,i*STEP/5);
-      const c=shadeA[a]?base.clone().multiplyScalar(shadeA[a]*f):vergeC.copy(base).lerp(lowC,0.55);
+      const c=shadeA[a]>0?base.clone().multiplyScalar(shadeA[a]*f):shadeA[a]<0?vergeC.copy(base).multiplyScalar(0.8).lerp(grassEdge,0.5):vergeC.copy(grassEdge);
       rc.push(c.r,c.g,c.b);
       if(i<n&&a<A-1){const q=i*A+a;ri.push(q,q+A,q+1,q+1,q+A,q+A+1)}
     }
@@ -351,6 +375,9 @@ function buildStage(tr){
     const patch=0.5+0.5*Math.sin(x*0.017+Math.sin(z*0.011)*2)*Math.cos(z*0.014), slope=Math.hypot(H(i+1,j)-H(i-1,j),H(i,j+1)-H(i,j-1))/(2*cell);
     tmpCol.copy(lowC).lerp(hiC,clamp((h+4)/22+patch*0.25-0.1,0,1)).lerp(rockC,clamp((slope-0.35)*2.5,0,1));
     tmpCol.lerp(lowC,clamp(1-(ds[v]-W-2)/10,0,0.35));
+    // straw-coloured dry patches and mottling at two smaller scales break up the flat green
+    if(biome.tuft)tmpCol.lerp(dryC,clamp(Math.sin(x*0.009-z*0.013+1.7)*Math.cos(x*0.012+z*0.006)*1.6-0.35,0,0.45));
+    tmpCol.multiplyScalar(1+0.07*(Math.sin(x*0.083+z*0.051)*Math.sin(z*0.077-x*0.034)+0.5*Math.sin(x*0.21+z*0.17)));
     tc[v*3]=tmpCol.r; tc[v*3+1]=tmpCol.g; tc[v*3+2]=tmpCol.b;
     if(i<nx&&j<nz)ti.push(v,v+NX,v+1,v+1,v+NX,v+NX+1);
   }
@@ -401,7 +428,8 @@ function buildStage(tr){
   crowd={bodies,heads,bm:instanced(new THREE.CylinderGeometry(0.24,0.3,1.05,6).translate(0,0.53,0),mat(0xffffff),bodies),hm:instanced(new THREE.IcosahedronGeometry(0.2,0).translate(0,1.27,0),mat(0xffffff),heads)};
 
   // trees start further back and stay smaller near the road, so they don't block the high camera; two kinds per biome
-  const trees=place(750,W+9,95,(x,y,z)=>({x,y,z,s:0.6+r()*0.7,ry:r()*6.3,kind:r()<0.3?1:0,c:null}));
+  // height varies on its own (sy) so the forest edge is a ragged skyline, not a row of copies
+  const trees=place(750,W+9,95,(x,y,z)=>{const s=0.6+r()*0.7;return{x,y,z,s,sy:s*(0.8+r()*0.5),ry:r()*6.3,kind:r()<0.3?1:0,c:null}});
   const kindA=trees.filter(t=>!t.kind), kindB=trees.filter(t=>t.kind);
   kindA.forEach(t=>t.c=shade(biome.tree,0.08));
   // smooth, slightly irregular shapes with baked darkening toward the base read as premium rather than low poly
@@ -423,10 +451,10 @@ function buildStage(tr){
     instanced(pine,leaf(0.035),all);
     instanced(trunk(0.22,0.34,2.2),bark(0x5a4030),all);
     if(biome.name==='Alpine') instanced(mergeGeometries([tier(1.05,1.3,8.3,5),organic(new THREE.ConeGeometry(1.85,0.5,14,1),0.06,6).translate(0,6.55,0)]),windy(new THREE.MeshStandardMaterial({color:0xf4f7fa,roughness:0.6}),0.035),all,false);   // snow on the tips
-    else{ // birches: pale trunk and a rounded light crown
-      kindB.forEach(t=>t.c=shade(0x7da443,0.1));
-      instanced(shadeByHeight(mergeGeometries([blobCrown(1.7,5.0,7),blobCrown(1.25,6.1,8).translate(0.6,0,0.2),blobCrown(1.1,5.5,9).translate(-0.7,0,-0.3)]),3.6,7),leaf(0.05),kindB);
-      instanced(trunk(0.13,0.19,4.8),bark(0xe6e1d4),kindB);
+    else{ // spruces: slimmer, taller and darker than the pines, so the forest has two silhouettes in one family
+      kindB.forEach(t=>t.c=shade(0x2b4f33,0.06));
+      instanced(shadeByHeight(mergeGeometries([tier(1.9,3.2,3.0,5),tier(1.6,3.0,4.4,6),tier(1.3,2.8,5.8,7),tier(1.0,2.6,7.2,8),tier(0.65,2.4,8.6,9)]),1.5,9.8,0.45),leaf(0.03),kindB);
+      instanced(trunk(0.16,0.26,2.0),bark(0x4a3628),kindB);
     }
   }
   if(biome.tuft){   // grass tufts along the verges: cheap detail that makes the road edge read at speed
@@ -456,23 +484,24 @@ function buildStage(tr){
   instanced(organic(new THREE.IcosahedronGeometry(1,2),0.22,11).scale(1,0.7,1),new THREE.MeshStandardMaterial({color:biome.blob?0xa2633a:0x8a8a86,roughness:0.9}),rocks);
   rocks.forEach(t=>solid(t.x,t.z,0.85*t.s));
   // marker posts every 20 m, red on the outside of bends so you can read the corner from above
-  const posts=[],redPosts=[];
+  const posts=[], white=new THREE.Color(0xf2eee6), red=new THREE.Color(0xd8352a);
   for(let i=4;i<n-4;i+=10)for(const s of[-1,1]){
     const bend=tx[i-4]*tz[i+4]-tz[i-4]*tx[i+4];          // sign tells which way the road turns
-    const o={x:px[i]+tz[i]*(W+1.6)*s,y:py[i]-0.2,z:pz[i]-tx[i]*(W+1.6)*s,s:1,ry:0};
-    (Math.abs(bend)>0.08&&Math.sign(bend)===s?redPosts:posts).push(o);
+    posts.push({x:px[i]+tz[i]*(W+1.6)*s,y:py[i]-0.5,z:pz[i]-tx[i]*(W+1.6)*s,s:1,ry:Math.atan2(tx[i],tz[i]),c:Math.abs(bend)>0.08&&Math.sign(bend)===s?red:white});
   }
-  const postGeo=new THREE.BoxGeometry(0.25,1.2,0.25).translate(0,0.6,0);
-  instanced(postGeo,mat(0xf4efe6),posts); instanced(postGeo,mat(0xe23b3b),redPosts);
+  // slim delineator: the instance colour paints the post, the band near the top stays dark
+  const tint=(g,k)=>{g.setAttribute('color',new THREE.Float32BufferAttribute(new Array(g.attributes.position.count*3).fill(k),3));return g};
+  instanced(mergeGeometries([tint(new RoundedBoxGeometry(0.14,1.45,0.11,2,0.03).translate(0,0.725,0),1),tint(new THREE.BoxGeometry(0.145,0.2,0.115).toNonIndexed().translate(0,1.12,0),0.06)]),
+    new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.55}),posts);
 
-  arch(tr,tr.start+4,0xf4efe6); tr.cps.forEach(i=>arch(tr,i,0xff7a1a)); arch(tr,tr.finish,0x151714,true);
+  arch(tr,tr.start+4,'START'); tr.cps.forEach((i,k)=>arch(tr,i,'SPLIT '+(k+1))); arch(tr,tr.finish,'FINISH',true);
 }
 const signCache={};
 function signTexture(type){
   if(signCache[type])return signCache[type];
   const c=document.createElement('canvas');c.width=192;c.height=118;const g=c.getContext('2d');
   g.fillStyle='#f2c230';g.fillRect(0,0,192,118);g.strokeStyle='#151714';g.lineWidth=8;g.strokeRect(6,6,180,106);
-  g.fillStyle='#151714';g.font='bold 44px "Russo One",system-ui,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(type==='jump'?'JUMP':'DROP',96,62);
+  g.fillStyle='#151714';g.font='900 44px Archivo,system-ui,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(type==='jump'?'JUMP':'DROP',96,62);
   const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return signCache[type]=t;
 }
 let crowd=null; const crowdDummy=new THREE.Object3D();
@@ -489,11 +518,24 @@ function animateCrowd(t){   // people near the car jump up and down
   }
 }
 function meshFrom(pos,col){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.computeVertexNormals();const m=new THREE.Mesh(g,sharedMat);m.receiveShadow=true;return m}
-function arch(tr,i,colour,checker=false){
-  const g=new THREE.Group(), m=mat(colour);
-  for(const s of[-1,1]){const p=new THREE.Mesh(new THREE.BoxGeometry(0.5,6,0.5),m);p.position.set(s*(W+1.6),3,0);p.castShadow=true;g.add(p)}
-  const segs=checker?10:1, w=(W+1.6)*2/segs;
-  for(let k=0;k<segs;k++){const b=new THREE.Mesh(new THREE.BoxGeometry(w,1,0.4),checker&&k%2?mat(0xf4efe6):m);b.position.set(-(W+1.6)+w*(k+0.5),6,0);b.castShadow=true;g.add(b)}
+// gantry: two scaffold legs, a top tube and a printed banner (START, SPLIT n, FINISH)
+const bannerCache={};
+function bannerTexture(label,finish){
+  if(bannerCache[label])return bannerCache[label];
+  const c=document.createElement('canvas');c.width=1536;c.height=128;const g=c.getContext('2d');
+  g.fillStyle='#16181b';g.fillRect(0,0,1536,128);
+  if(finish){for(let x=0;x<1536;x+=32)for(let y=0;y<128;y+=32)if((x+y)/32%2){g.fillStyle='#f2eee6';g.fillRect(x,y,32,32)}g.fillStyle='#16181b';g.fillRect(488,0,560,128)}
+  else{g.fillStyle='#ff7a1a';g.fillRect(0,114,1536,14)}
+  g.fillStyle='#f2eee6';g.font='900 80px Archivo,system-ui,sans-serif';if('fontStretch' in g)g.fontStretch='expanded';g.textAlign='center';g.textBaseline='middle';g.fillText(label,768,finish?66:60);
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return bannerCache[label]=t;
+}
+function arch(tr,i,label,finish=false){
+  const g=new THREE.Group(), half=W+1.6, metal=new THREE.MeshStandardMaterial({color:0xb9bec4,metalness:0.7,roughness:0.35});
+  const add=(geo,m,x,y)=>{const o=new THREE.Mesh(geo,m);o.position.set(x,y,0);o.castShadow=true;o.receiveShadow=true;g.add(o)};
+  for(const s of[-1,1])add(new THREE.CylinderGeometry(0.13,0.13,7.6,12),metal,s*half,2.8);
+  add(new THREE.CylinderGeometry(0.1,0.1,half*2+0.6,10).rotateZ(Math.PI/2),metal,0,6.55);
+  const face=new THREE.MeshStandardMaterial({map:bannerTexture(label,finish),roughness:0.7}), edge=new THREE.MeshStandardMaterial({color:0x16181b,roughness:0.7});
+  add(new THREE.BoxGeometry(half*2,1.1,0.08),[edge,edge,edge,edge,face,face],0,5.95);
   g.position.set(tr.px[i],tr.py[i],tr.pz[i]); g.rotation.y=Math.atan2(tr.tx[i],tr.tz[i]); stage.add(g);
 }
 
@@ -511,7 +553,7 @@ function extrudeShape(draw,width,bevel){
 }
 function numberTexture(){
   const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
-  g.fillStyle='#f4efe6';g.beginPath();g.arc(128,128,118,0,7);g.fill();g.fillStyle='#151714';g.font='bold 150px "Russo One",system-ui,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('27',128,138);
+  g.fillStyle='#f4efe6';g.beginPath();g.arc(128,128,118,0,7);g.fill();g.fillStyle='#151714';g.font='900 140px Archivo,system-ui,sans-serif';if('fontStretch' in g)g.fontStretch='semi-expanded';g.textAlign='center';g.textBaseline='middle';g.fillText('27',128,136);
   const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return t;
 }
 {
