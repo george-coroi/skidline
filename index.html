@@ -33,6 +33,8 @@ button,input{font:inherit;color:inherit}
 #speed small{display:block;margin-top:6px;font-size:11px;font-weight:700;font-stretch:var(--narrow);color:var(--dim);letter-spacing:.22em}
 #surface{position:absolute;left:28px;bottom:26px;font-size:11px;font-weight:700;font-stretch:var(--narrow);color:var(--dim);letter-spacing:.22em}
 #target{position:absolute;right:28px;top:26px;font-size:12px;font-weight:700;font-stretch:var(--narrow);color:var(--dim);letter-spacing:.12em;text-align:right;line-height:1.75}
+#map{position:absolute;left:20px;bottom:44px;width:160px;height:160px}
+@media (max-width:760px){#map{width:110px;height:110px}}
 #fps{position:absolute;left:28px;top:26px;font-size:12px;color:var(--dim)}
 #bar{position:absolute;top:10px;left:28px;right:28px;height:3px;background:#0005}
 #fill{height:100%;width:0;background:var(--accent)}
@@ -48,7 +50,9 @@ button,input{font:inherit;color:inherit}
 h1{font-size:clamp(40px,4vw,56px);font-weight:900;font-stretch:var(--wide);line-height:.9;letter-spacing:-.03em;text-transform:uppercase}
 h2{font-size:30px;font-weight:800;font-stretch:var(--wide);letter-spacing:-.02em;line-height:1}
 .sub{color:var(--dim);font-size:15px;margin:16px 0 28px;line-height:1.5;max-width:36ch}
-#stageInfo{font-size:11px;font-weight:700;font-stretch:var(--narrow);color:var(--dim);letter-spacing:.18em;text-transform:uppercase;padding:12px 0;border-top:1px solid var(--line);margin-bottom:16px}
+.stage{display:flex;align-items:center;gap:16px;padding:10px 0;border-top:1px solid var(--line);margin-bottom:16px}
+#stageInfo{flex:1;font-size:11px;font-weight:700;font-stretch:var(--narrow);color:var(--dim);letter-spacing:.18em;line-height:1.8;text-transform:uppercase}
+#menuMap{width:92px;height:92px;flex:none}
 .btn{display:flex;align-items:baseline;justify-content:space-between;gap:12px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:16px 2px;cursor:pointer;font-size:16px;font-weight:700;
   transition:color .2s,background-color .2s,padding .35s var(--ease)}
 .btn:hover{color:var(--accent);padding-left:8px}
@@ -88,14 +92,14 @@ kbd{justify-self:start;font:inherit;font-size:11px;font-weight:700;font-stretch:
 <div class="hud" id="hud">
   <div id="bar"><div id="fill"></div></div>
   <div id="time">0:00.00</div><div id="msg"></div><div id="count"></div><div id="target"></div>
-  <div id="surface"></div><div id="speed">0<small>KM/H</small></div><div id="fps" hidden></div>
+  <canvas id="map" width="320" height="320" aria-hidden="true"></canvas><div id="surface"></div><div id="speed">0<small>KM/H</small></div><div id="fps" hidden></div>
 </div>
 
 <div id="intro"></div><div id="finishFlash"></div>
 <div class="screen on" id="menu"><div class="card">
   <h1>Skidline</h1>
   <p class="sub">Original rally stages built from a code. Same code, same stage, so send it to a friend and race the clock.</p>
-  <div id="stageInfo"></div>
+  <div class="stage"><div id="stageInfo"></div><canvas id="menuMap" width="240" height="240" aria-hidden="true"></canvas></div>
   <div id="challenge"></div>
   <button class="btn main" id="daily">Daily stage <small id="dailyBest"></small></button>
   <button class="btn" id="random">Random stage</button>
@@ -193,23 +197,40 @@ function makeTrack(code){
   const biome=custom?BIOMES[custom.b]:BIOMES[Math.floor(rnd()*BIOMES.length)];
   const ctrl=[];
   if(custom) custom.p.forEach(q=>ctrl.push(new THREE.Vector3(q[0],0,q[1])));
-  else{
-    let x=0,z=0,h=0;
-    // heading is pulled back toward 0, so the stage always moves forward and never crosses itself
-    for(let i=0;i<46;i++){ctrl.push(new THREE.Vector3(x,0,z)); h=clamp(h*0.75+(rnd()-0.5)*0.95,-1.4,1.4); x+=Math.sin(h)*45; z+=Math.cos(h)*45;}
-  }
-  const curve=new THREE.CatmullRomCurve3(ctrl,false,'centripetal');
+  let curve, loop=!custom;
+  if(!custom){
+    // a closed circuit: the distance from a centre rises and falls in a few smooth waves, giving lobes, hairpins and long sweepers.
+    // Seen from the centre the loop never doubles back, so it cannot cross itself; parts that come too close are retried with calmer waves.
+    const waves=[[2,0.3],[3,0.26],[4,0.16],[5,0.12],[7,0.07],[11,0.03]].map(([k,m])=>({k,a:rnd()*m,p:rnd()*6.3})), K=72, jit=[...Array(K)].map(()=>rnd()-0.5), dir=rnd()<0.5?1:-1;
+    // narrow pockets cut in or pushed out of the loop: each gives a pair of tight corners or a hairpin
+    const pockets=[...Array(3+Math.floor(rnd()*3))].map(()=>({at:0.6+rnd()*5.1,a:(rnd()<0.6?-1:1)*(0.22+rnd()*0.28),w:0.1+rnd()*0.12}));
+    const wrapA=a=>((a+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;
+    for(let calm=1;calm>0.2;calm*=0.75){
+      ctrl.length=0;
+      for(let k=0;k<K;k++){
+        const t=(k+jit[k]*0.4)/K*Math.PI*2*dir; let R=1; for(const w of waves)R+=w.a*calm*Math.sin(w.k*t+w.p);
+        for(const q of pockets)R+=q.a*calm*Math.exp(-((wrapA(t*dir-q.at)/q.w)**2));
+        ctrl.push(new THREE.Vector3(Math.sin(t)*Math.max(R,0.4)*330,0,Math.cos(t)*Math.max(R,0.4)*330));
+      }
+      curve=new THREE.CatmullRomCurve3(ctrl,true,'centripetal');
+      const sc=2300/curve.getLength(); ctrl.forEach(p=>p.multiplyScalar(sc)); curve=new THREE.CatmullRomCurve3(ctrl,true,'centripetal');
+      if(minGap(curve.getSpacedPoints(600))>32)break;
+    }
+  } else curve=new THREE.CatmullRomCurve3(ctrl,false,'centripetal');
+  curve.arcLengthDivisions=3000;   // fine length table, so the samples really are evenly spaced (the default 200 left them uneven)
   const n=Math.floor(curve.getLength()/STEP);
   if(n<80)return null;                                    // too short to race
   const pts=curve.getSpacedPoints(n);
-  const ph=[rnd()*6.3,rnd()*6.3,rnd()*6.3,rnd()*6.3,rnd()*6.3,rnd()*6.3];
+  const ph=[rnd()*6.3,rnd()*6.3,rnd()*6.3,rnd()*6.3,rnd()*6.3,rnd()*6.3], L=n*STEP;
+  // on a loop the hills must repeat exactly once round, so each wave fits a whole number of times
+  const wave=(s,period,p)=>Math.sin((loop?Math.max(1,Math.round(L/period))*2*Math.PI/L:1/period*2*Math.PI)*s+p);
   const N=n+1, px=new Float32Array(N), py=new Float32Array(N), pz=new Float32Array(N), tx=new Float32Array(N), tz=new Float32Array(N), surf=[];
   let cur=biome.surfs[0];
   for(let i=0;i<N;i++){
     const s=i*STEP; px[i]=pts[i].x; pz[i]=pts[i].z;
-    py[i]=5*Math.sin(s/95+ph[0])+2.4*Math.sin(s/38+ph[1])+0.8*Math.sin(s/14+ph[2]);
+    py[i]=5*wave(s,597,ph[0])+2.4*wave(s,239,ph[1])+0.8*wave(s,88,ph[2]);
     if(custom){const seg=Math.min(ctrl.length-2,Math.floor(curve.getUtoTmapping(i/n)*(ctrl.length-1)));cur=SURF_KEYS[custom.p[seg][2]]}
-    else if(i%140===0&&i>0)cur=biome.surfs[Math.floor(rnd()*biome.surfs.length)];
+    else if(i%140===0&&i>0)cur=loop&&i>n-140?biome.surfs[0]:biome.surfs[Math.floor(rnd()*biome.surfs.length)];   // a loop ends on the surface it started on, so there is no seam at the line
     surf.push(cur);
   }
   for(let i=0;i<N;i++){const j=Math.min(i+1,N-1),k=j===i?i-1:i; let dx=px[j]-px[k],dz=pz[j]-pz[k],l=Math.hypot(dx,dz)||1; tx[i]=dx/l; tz[i]=dz/l;}
@@ -221,17 +242,31 @@ function makeTrack(code){
     let tries=0; while(!straight(i)&&tries++<25)i+=3;   // slide forward to the next straight bit
     if(tries>25||i>=n-60)continue;
     if(fr()<0.55){ const A=1.5+fr()*1.1; for(let k=i-9;k<=i;k++){const t=(k-(i-9))/9;py[k]+=A*t*t*(3-2*t)} features.push({i,type:'jump'}) }
-    else { const D=2+fr()*1.6; for(let k=i+1;k<N;k++)py[k]-=D; features.push({i,type:'drop'}) }
+    else if(!loop||i<n-240){ const D=2+fr()*1.6; for(let k=i+1;k<N;k++)py[k]-=D;
+      // on a loop the road must get back up to where it started, so it climbs the drop back gently over the next 320 m
+      if(loop)for(let k=i+40;k<N;k++)py[k]+=D*Math.min(1,(k-i-40)/160);
+      features.push({i,type:'drop'}) }
   }
   const hill=(x,z)=>4.5*Math.sin(x*.021+ph[3])*Math.sin(z*.019+ph[4])+2.2*Math.sin(x*.063+z*.041+ph[5])+1.2*Math.sin(z*.13+x*.02)+5;
-  const heightAt=(x,z,yn,d)=>{let k=clamp((d-W-8)/30,0,1);k=k*k*(3-2*k);return yn-0.45+k*(hill(x,z)+(d-W)*0.03)};
-  const cps=[0.2,0.4,0.6,0.8].map(f=>Math.floor(n*f)), start=6, finish=n-8, dist=(finish-start)*STEP;
-  return {code,custom,biome,n,px,py,pz,tx,tz,surf,heightAt,cps,start,finish,features,bendAt,medals:MEDALS.map(([m,v])=>[m,dist/v])};
+  const heightAt=(x,z,yn,d)=>{let k=clamp((d-W-8)/30,0,1);k=k*k*(3-2*k);return yn-0.2+k*(hill(x,z)+(d-W)*0.03)};   // ground beside the road sits just below it, so the road is not on a bank
+  const cps=[0.2,0.4,0.6,0.8].map(f=>Math.floor(n*f)), start=6, finish=loop?n-4:n-8, dist=(finish-start)*STEP;
+  return {code,custom,loop,biome,n,px,py,pz,tx,tz,surf,heightAt,cps,start,finish,features,bendAt,medals:MEDALS.map(([m,v])=>[m,dist/v])};
+}
+// smallest distance between two parts of a closed path that are far apart along it (a spatial grid keeps this fast)
+function minGap(p){
+  const g=new Map(), C=40, m=p.length-1; let best=1e9;
+  p.forEach((q,i)=>{const k=Math.floor(q.x/C)+','+Math.floor(q.z/C);if(!g.has(k))g.set(k,[]);g.get(k).push(i)});
+  p.forEach((q,i)=>{const cx=Math.floor(q.x/C),cz=Math.floor(q.z/C);
+    for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)for(const j of g.get((cx+a)+','+(cz+b))||[]){
+      const along=Math.min(Math.abs(i-j),m-Math.abs(i-j))*(2300/m); if(along<90)continue;
+      best=Math.min(best,Math.hypot(q.x-p[j].x,q.z-p[j].z))}});
+  return best;
 }
 { // self-checks: same code gives the same stage, custom codes round-trip, bad codes are refused
   const a=makeTrack('CHECK'),b=makeTrack('CHECK'),c=makeTrack('OTHER');
   console.assert(a.n===b.n&&a.px[200]===b.px[200]&&a.py[300]===b.py[300],'stage not deterministic');
   console.assert(a.px[200]!==c.px[200],'different codes gave same stage');
+  console.assert(a.loop&&Math.hypot(a.px[0]-a.px[a.n],a.pz[0]-a.pz[a.n])<1&&Math.abs(a.py[0]-a.py[a.n])<0.05,'loop does not close');
   const e=makeTrack(encodeCustom(1,[[0,0,1],[0,200,1],[100,400,2],[100,600,2]]));
   console.assert(e&&e.biome.name==='Alpine'&&e.surf[5]==='tarmac'&&e.surf[e.n-5]==='snow','custom track wrong');
   console.assert(['A','B','C','D'].some(c=>makeTrack(c).features.length>0),'no jumps or drops generated');
@@ -351,7 +386,7 @@ function buildStage(tr){
   const across=[-W-2.4,-W-0.9,-W+0.3,-2.3,-1.0,0,1.0,2.3,W-0.3,W+0.9,W+2.4], lift=[-0.6,-0.15,0.05,0.07,0.06,0.1,0.06,0.07,0.05,-0.15,-0.6], shadeA=[0,-1,0.86,1,0.8,1.06,0.8,1,0.86,-1,0];
   // scenery only: the road carries straight on for 180 m past both ends (e*), then fades into the grass and sinks under it,
   // so the stage never starts or stops at a cut edge
-  const EX=90, M=n+1+EX*2, ex=new Float32Array(M), ey=new Float32Array(M), ez=new Float32Array(M), etx=new Float32Array(M), etz=new Float32Array(M);
+  const EX=tr.loop?0:90, M=n+1+EX*2, ex=new Float32Array(M), ey=new Float32Array(M), ez=new Float32Array(M), etx=new Float32Array(M), etz=new Float32Array(M);
   for(let j=0;j<M;j++){const c=clamp(j-EX,0,n), d=(j-EX-c)*STEP; ex[j]=px[c]+tx[c]*d; ez[j]=pz[c]+tz[c]*d; ey[j]=py[c]; etx[j]=tx[c]; etz[j]=tz[c]}
   const A=across.length, rp=[],rc=[],ru=[],ri=[], vergeC=new THREE.Color(), grassEdge=lowC.clone().lerp(hiC,0.2);
   for(let j=0;j<M;j++){
@@ -401,7 +436,10 @@ function buildStage(tr){
   // trees and rocks beside the road (solid: they go into the obstacle grid)
   const zones=[{x:px[tr.start],z:pz[tr.start],r:24}];   // crowd areas and the start (menu showroom), kept clear of trees
   for(let j=0;j<M;j+=3)if(j<EX||j>EX+n)zones.push({x:ex[j],z:ez[j],r:W+4});   // and the road extensions
-  const near=(x,z,i)=>{for(let k=Math.max(0,i-90);k<=Math.min(n,i+90);k+=2){if(Math.hypot(x-px[k],z-pz[k])<W+3.5)return true}return zones.some(q=>Math.hypot(x-q.x,z-q.z)<q.r)};
+  // is a point on or beside any part of the road? (a loop passes the same area more than once, so check the whole road through a grid)
+  const roadGrid=new Map(), RG=20; for(let k=0;k<=n;k+=2){const key=Math.floor(px[k]/RG)+','+Math.floor(pz[k]/RG);if(!roadGrid.has(key))roadGrid.set(key,[]);roadGrid.get(key).push(k)}
+  const near=(x,z)=>{const cx=Math.floor(x/RG),cz=Math.floor(z/RG);for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)for(const k of roadGrid.get((cx+a)+','+(cz+b))||[])if(Math.hypot(x-px[k],z-pz[k])<W+3.5)return true;
+    return zones.some(q=>Math.hypot(x-q.x,z-q.z)<q.r)};
   const place=(count,minOff,maxOff,make)=>{
     const out=[]; let guard=0;
     while(out.length<count&&guard++<count*4){
@@ -551,6 +589,17 @@ function buildStage(tr){
   instanced(new THREE.CylinderGeometry(0.03,0.03,3.2,6).translate(0,1.6,0),mat(0xd9d6cf),poles);
   instanced(new THREE.PlaneGeometry(0.9,0.6,6,1).translate(0.47,2.85,0),flagMat,flags,false);
 
+  // chevron boards on the outside of hairpins, pointing the way the road turns, so tight corners read from a distance
+  let lastH=-99;
+  for(let i=tr.start+20;i<tr.finish-6;i++){
+    const b=tr.bendAt(i);
+    if(Math.abs(b)<0.5||Math.abs(b)<Math.abs(tr.bendAt(i-1))||Math.abs(b)<Math.abs(tr.bendAt(i+1))||i-lastH<25)continue;
+    lastH=i; const s=Math.sign(b), mt=new THREE.MeshStandardMaterial({map:chevronTexture(s>0),roughness:0.6});
+    for(const k of[i-5,i,i+5]){const off=W+4.2,x=px[k]+tz[k]*off*s,z=pz[k]-tx[k]*off*s,g=new THREE.Group();
+      const board=new THREE.Mesh(new THREE.PlaneGeometry(1.5,0.75),mt); board.position.y=1.55; board.castShadow=true; g.add(board);
+      for(const lx of[-0.55,0.55]){const p=new THREE.Mesh(new THREE.BoxGeometry(0.07,1.4,0.07).translate(lx,0.7,-0.03),mat(0x5a5a5a));g.add(p)}
+      g.position.set(x,heightAt(x,z,py[k],off)-0.1,z); g.rotation.y=Math.atan2(-tx[i-8],-tz[i-8]); stage.add(g); solid(x,z,0.4)}
+  }
   arch(tr,tr.start+4,'START'); tr.cps.forEach((i,k)=>arch(tr,i,'SPLIT '+(k+1))); arch(tr,tr.finish,'FINISH',true);
 }
 const signCache={};
@@ -560,6 +609,16 @@ function signTexture(type){
   g.fillStyle='#f2c230';g.fillRect(0,0,192,118);g.strokeStyle='#151714';g.lineWidth=8;g.strokeRect(6,6,180,106);
   g.fillStyle='#151714';g.font='900 44px Archivo,system-ui,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(type==='jump'?'JUMP':'DROP',96,62);
   const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return signCache[type]=t;
+}
+function chevronTexture(right){   // three orange chevrons on black, pointing right (or left)
+  const key='chev'+right; if(signCache[key])return signCache[key];
+  const c=document.createElement('canvas');c.width=256;c.height=128;const g=c.getContext('2d');
+  g.fillStyle='#16181b';g.fillRect(0,0,256,128);g.fillStyle='#ff7a1a';
+  for(let k=0;k<3;k++){const x=48+k*64;g.beginPath();
+    if(right){g.moveTo(x,14);g.lineTo(x+34,64);g.lineTo(x,114);g.lineTo(x+20,114);g.lineTo(x+54,64);g.lineTo(x+20,14)}
+    else{g.moveTo(x+54,14);g.lineTo(x+20,64);g.lineTo(x+54,114);g.lineTo(x+34,114);g.lineTo(x,64);g.lineTo(x+34,14)}
+    g.fill()}
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return signCache[key]=t;
 }
 let crowd=null; const crowdDummy=new THREE.Object3D();
 function animateCrowd(t){   // people near the car jump up and down
@@ -687,13 +746,14 @@ function ground(){
   const t=track, i=car.idx=locate(car.x,car.z,car.idx), j=Math.min(i+1,t.n);
   const dx=car.x-t.px[i], dz=car.z-t.pz[i];
   car.d=dx*t.tz[i]-dz*t.tx[i];
-  const along=clamp((dx*t.tx[i]+dz*t.tz[i])/STEP,-1,1), yRoad=along>=0?t.py[i]+(t.py[j]-t.py[i])*along:t.py[i]+(t.py[i]-t.py[Math.max(i-1,0)])*along;
+  const k0=Math.max(i-1,0), fwd=dx*t.tx[i]+dz*t.tz[i];   // measure against the real gap to the neighbouring sample, not an assumed 2 m
+  const along=clamp(fwd/(Math.hypot(fwd>=0?t.px[j]-t.px[i]:t.px[i]-t.px[k0],fwd>=0?t.pz[j]-t.pz[i]:t.pz[i]-t.pz[k0])||STEP),-1,1), yRoad=along>=0?t.py[i]+(t.py[j]-t.py[i])*along:t.py[i]+(t.py[i]-t.py[Math.max(i-1,0)])*along;
   const ad=Math.abs(car.d), off=ad>W+0.3;
   car.surf=off?'off':t.surf[i];
   car.roadPitch=Math.atan2(t.py[j]-t.py[Math.max(i-1,0)],STEP*2);
   // the verge slopes gently down from the road edge, so crossing it never makes a sudden step
   const edge=clamp((ad-W)/1.6,0,1), verge=yRoad+0.05-edge*edge*(3-2*edge)*0.4;
-  return ad<=W?yRoad+0.05:Math.max(verge,t.heightAt(car.x,car.z,t.py[i],ad));   // ground height under the car
+  return ad<=W?yRoad+0.05:Math.max(verge,t.heightAt(car.x,car.z,yRoad,ad));   // ground height under the car (from the smooth road height, never the nearest sample, which would step)
 }
 const GRAV=24;
 function land(hit){
@@ -734,9 +794,10 @@ function step(dt,inp){
   } else {
     // on the ground, vertical speed is how fast the ground under the car is rising (the road edge is smooth, so no steps),
     // and the car only takes off when the ground falls away clearly (a real ledge or kicker), not on small bumps or off road
-    const vg=(gy-car.gy)/dt;   // how fast the ground under the car is moving up or down
-    if(car.surf!=='off'&&vf>8&&vg-car.vy<-3){car.air=true;car.airT=0;car.y+=car.vy*dt;car.vy-=GRAV*dt}   // ground suddenly falls away: take off
-    else{car.vy=clamp(vg,-30,12);car.y=gy;car.pitch+=(car.roadPitch-car.pitch)*Math.min(1,12*dt)}
+    // vy follows the ground smoothly: the height lookup can step a few centimetres on tight bends, and an unsmoothed step looked like a ramp
+    const vg=(gy-car.gy)/dt;
+    if(car.surf!=='off'&&vf>8&&gy<car.gy+car.vy*dt-0.04){car.air=true;car.airT=0;car.y+=car.vy*dt;car.vy-=GRAV*dt}   // ground falls away clearly: take off
+    else{car.vy+=(clamp(vg,-30,12)-car.vy)*Math.min(1,20*dt);car.y=gy;car.pitch+=(car.roadPitch-car.pitch)*Math.min(1,12*dt)}
   }
   car.gy=gy;
   car.puddle=!car.air&&puddles.some(p=>Math.abs(p.i-car.idx)<4&&Math.hypot(car.x-p.x,car.z-p.z)<p.r);
@@ -893,6 +954,25 @@ function checkpoint(){
   say('CHECKPOINT '+(race.next+1)+' · '+fmt(t)+(delta===null?'':'  '+(delta<=0?'−':'+')+Math.abs(delta).toFixed(2)),2.5,delta===null?'':delta<=0?'#4fd18b':'#ff5a4a');
   beep(delta!==null&&delta<=0?1320:990,0.12); race.next++;
 }
+// mini-map: the road drawn once into a spare canvas, then copied each frame with the car on top
+const mapEl=$('#map'), mapG=mapEl.getContext('2d'), mapBg=document.createElement('canvas'); mapBg.width=mapBg.height=mapEl.width; let mapT=null;
+// draws a stage from above into a canvas and returns the world-to-canvas mapping
+function drawTrackMap(t,cv){
+  let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9; for(let i=0;i<=t.n;i++){x0=Math.min(x0,t.px[i]);x1=Math.max(x1,t.px[i]);z0=Math.min(z0,t.pz[i]);z1=Math.max(z1,t.pz[i])}
+  const S=cv.width, k=(S-40)/Math.max(x1-x0,z1-z0), ox=(S-(x1-x0)*k)/2, oz=(S-(z1-z0)*k)/2;
+  const T=(x,z)=>[S-(ox+(x-x0)*k),S-(oz+(z-z0)*k)];   // +z is up and -x is right, matching the view when the car heads along +z
+  const g=cv.getContext('2d'); g.clearRect(0,0,S,S); g.lineJoin=g.lineCap='round';
+  const path=()=>{g.beginPath();for(let i=0;i<=t.n;i+=2)g.lineTo(...T(t.px[i],t.pz[i]))};
+  path();g.strokeStyle='#0d0e0cb3';g.lineWidth=14;g.stroke(); path();g.strokeStyle='#f2eee6';g.lineWidth=5;g.stroke();
+  g.fillStyle='#0d0e0c';for(const i of t.cps){const [x,y]=T(t.px[i],t.pz[i]);g.beginPath();g.arc(x,y,6,0,7);g.fill()}
+  const [sx,sy]=T(t.px[t.start],t.pz[t.start]); g.fillStyle='#ff7a1a';g.fillRect(sx-7,sy-7,14,14);
+  return T;
+}
+function mapBase(t){mapT=drawTrackMap(t,mapBg)}
+function drawMap(){
+  if(!mapT)return; const S=mapEl.width; mapG.clearRect(0,0,S,S); mapG.drawImage(mapBg,0,0);
+  const [x,y]=mapT(car.x,car.z); mapG.fillStyle='#ff7a1a';mapG.strokeStyle='#0d0e0c';mapG.lineWidth=4;mapG.beginPath();mapG.arc(x,y,10,0,7);mapG.fill();mapG.stroke();
+}
 function resetCar(){placeCar(car.idx);race.pen+=5;say('+5s back on the road')}
 function startStage(code,editor=false){
   code=clean(code); if(!code)return false;
@@ -904,12 +984,14 @@ function startStage(code,editor=false){
   $('#bar').querySelectorAll('.tick').forEach(e=>e.remove());
   for(const i of track.cps){const t=document.createElement('div');t.className='tick';t.style.left=((i-track.start)/(track.finish-track.start)*100)+'%';$('#bar').append(t)}
   $('#target').innerHTML=track.medals.map(([m,t])=>m+' '+fmt(t)).join('<br>');
+  mapBase(track);
   $('#intro').innerHTML=`<b>${track.biome.name.toUpperCase()}</b><span>${track.custom?'Custom track':'Stage '+code} · ${stageInfo(track)}</span>`; $('#intro').classList.add('on');
   history.replaceState(null,'','?stage='+encodeURIComponent(code));
   return true;
 }
 const INTRO=2.8, OUTRO=2.2;
-const stageInfo=t=>`${((t.finish-t.start)*STEP/1000).toFixed(1)} km · ${t.features.filter(f=>f.type==='jump').length} jumps · ${t.features.filter(f=>f.type==='drop').length} drops`;
+const count=(k,word)=>k+' '+word+(k===1?'':'s');   // non-breaking space keeps "1 jump" on one line
+const stageInfo=t=>`${((t.finish-t.start)*STEP/1000).toFixed(1)} km ${t.loop?'loop':'stage'} · ${count(t.features.filter(f=>f.type==='jump').length,'jump')} · ${count(t.features.filter(f=>f.type==='drop').length,'drop')}`;
 function finish(){
   // slow-motion pass first; the results card slides in after it
   state='done'; race.outro=OUTRO; race.prevBest=+store.get('best-'+hashStr(race.code))||0;
@@ -929,7 +1011,7 @@ function showResults(){
 function showMenu(){
   state='menu'; for(const id of['#done','#hud','#intro','#finishFlash'])$(id).classList.remove('on'); $('#editor').classList.remove('on'); $('#menu').classList.add('on');
   const b=+store.get('best-'+hashStr(dailyCode())); $('#dailyBest').textContent=b?'best '+fmt(b):new Date().toISOString().slice(0,10);
-  if(track)$('#stageInfo').textContent=(track.code===dailyCode()?"Today's stage":track.custom?'Custom track':'Stage '+track.code)+' · '+track.biome.name+' · '+stageInfo(track);
+  if(track){$('#stageInfo').textContent=(track.code===dailyCode()?"Today's stage":track.custom?'Custom track':'Stage '+track.code)+' · '+track.biome.name+' · '+stageInfo(track);drawTrackMap(track,$('#menuMap'))}
   history.replaceState(null,'',location.pathname);
 }
 const linkFor=code=>location.origin+location.pathname+'?stage='+encodeURIComponent(code);
@@ -1035,7 +1117,7 @@ const prev={x:car.x,y:car.y,z:car.z,h:car.h,pitch:car.pitch};
 const camPos=new THREE.Vector3(), look=new THREE.Vector3();
 camera.position.set(car.x,car.y+20,car.z-20);
 function frame(now){
-  const dt=Math.min(0.05,(now-last)/1000); last=now;
+  const dt=clamp((now-last)/1000,0,0.05); last=now;   // never negative: a background tab can hand back an older timestamp, which made the camera fly off
   if(state==='editor')return;
   fpsN++; fpsT+=dt;
   if(fpsT>=0.5){const fps=fpsN/fpsT;$('#fps').textContent=Math.round(fps)+' FPS · '+quality.toUpperCase();fpsN=fpsT=0;
@@ -1117,6 +1199,7 @@ function frame(now){
     $('#time').textContent=fmt(race.t+race.pen);
     $('#speed').firstChild.nodeValue=Math.round(Math.abs(car.vf)*3.6);
     $('#surface').textContent=SURF[car.surf].name;
+    drawMap();
     $('#fill').style.width=clamp((car.idx-track.start)/(track.finish-track.start)*100,0,100)+'%';
     if(msgTimer>0){msgTimer-=dt;if(msgTimer<=0)$('#msg').textContent=''}
   }
@@ -1124,7 +1207,7 @@ function frame(now){
   composer.render();
 }
 renderer.setAnimationLoop(frame);
-window.__skid={get track(){return track},placeCar,setQuality,car,cam:camera,get state(){return state},startStage,encodeCustom,ed,openEditor,drawEditor};   // handle for automated tests
+window.__skid={get track(){return track},placeCar,setQuality,car,cam:camera,makeTrack,keys,get race(){return race},get state(){return state},startStage,encodeCustom,ed,openEditor,drawEditor};   // handle for automated tests
 </script>
 </body>
 </html>
