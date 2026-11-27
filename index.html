@@ -169,7 +169,7 @@ const SURF = {
   tarmac:{grip:0.95, top:1.0, col:0x4a4b4f, name:'TARMAC', dust:0xd8d8d8},
   gravel:{grip:0.5, top:0.93, col:0xa8865a, name:'GRAVEL', dust:0xc9a777},
   snow:{grip:0.36, top:0.88, col:0xe6ecf0, name:'SNOW', dust:0xffffff},
-  off:{grip:0.42, top:0.72, name:'OFF ROAD'}   // grass costs time but doesn't stop you dead: more fun than realistic
+  off:{grip:0.48, top:0.84, name:'OFF ROAD'}   // grass handles almost like gravel and costs a little speed: more fun than realistic
 };
 const SURF_KEYS=['gravel','tarmac','snow'];
 const BIOMES = [
@@ -804,7 +804,7 @@ function step(dt,inp){
   if(inp.throttle>0) vf+=inp.throttle*25*(0.45+0.55*g)*Math.max(0,1-vf/maxV)*dt;
   if(inp.brake>0){ if(vf>0.5) vf-=inp.brake*30*(0.4+0.6*g)*dt; else vf=Math.max(-12,vf-inp.brake*12*dt); }
   if(!inp.throttle&&!inp.brake) vf-=Math.sign(vf)*Math.min(Math.abs(vf),2*dt);
-  vf-=vf*(0.1+(car.surf==='off'?0.45:0)+(car.puddle?1.2:0))*dt;
+  vf-=vf*(0.1+(car.surf==='off'?0.12:0)+(car.puddle?1.2:0))*dt;
   vf-=car.roadPitch*9*dt;                                 // hills slow you uphill, speed you up downhill
   if(inp.hand) vf-=Math.sign(vf)*Math.min(Math.abs(vf),8*dt);
   vr-=vr*Math.min(1,(inp.hand?1.0:7*g+1.6)*dt);             // tyres kill sideways slide; less grip = longer drifts
