@@ -698,8 +698,8 @@ function extrudeShape(draw,width,bevel,segs=5){
 }
 function numberTexture(plate){   // plate: the white door panel; without it, just the number, for the white roof
   const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
-  if(plate){g.fillStyle='#f2eee6';g.beginPath();g.roundRect?g.roundRect(8,44,240,168,20):g.rect(8,44,240,168);g.fill()}
-  g.fillStyle='#14161a';g.font='900 150px Archivo,system-ui,sans-serif';if('fontStretch' in g)g.fontStretch='semi-expanded';g.textAlign='center';g.textBaseline='middle';g.fillText('27',128,134);
+  if(plate){g.fillStyle='#f2eee6';g.beginPath();g.arc(128,128,122,0,Math.PI*2);g.fill()}   // 70s-style number disc
+  g.fillStyle='#14161a';g.font='900 150px Archivo,system-ui,sans-serif';if('fontStretch' in g)g.fontStretch='semi-expanded';g.textAlign='center';g.textBaseline='middle';g.fillText('27',128,plate?138:134);
   const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return t;
 }
 {
@@ -708,45 +708,56 @@ function numberTexture(plate){   // plate: the white door panel; without it, jus
   const black=new THREE.MeshStandardMaterial({color:0x17181b,roughness:0.6}), white=new THREE.MeshPhysicalMaterial({color:0xf2eee6,roughness:0.3,clearcoat:1,clearcoatRoughness:0.08});
   const glass=new THREE.MeshPhysicalMaterial({color:0x0d1318,roughness:0.04,metalness:0.2,clearcoat:1,clearcoatRoughness:0.02});
   const chrome=new THREE.MeshStandardMaterial({color:0xc4c8cc,metalness:1,roughness:0.22}), lamp=new THREE.MeshBasicMaterial({color:0xfff4d6});
-  // 80s rally coupé, finished about 4.45 m long and 1.8 m wide: crisp, boxy panels (small bevels), long flat bonnet, short trunk
-  add(extrudeShape(s=>{s.moveTo(-2.13,0.345);s.lineTo(2.13,0.345);s.lineTo(2.17,0.6);s.lineTo(2.12,0.82);s.lineTo(0.62,0.9);
-    s.lineTo(-1.66,0.93);s.lineTo(-2.1,0.93);s.lineTo(-2.15,0.8);s.lineTo(-2.15,0.4)},1.8,0.045,3),paint);
-  // upright glasshouse in body colour, with straight lines so the glass and roof panels lie flat on them
-  const cab=[[0.6,0.9],[-0.14,1.4],[-1.06,1.41],[-1.64,0.96],[-1.64,0.9]];
+  // 70s/80s rally coupé, about 4.3 m long and 1.8 m wide (2.2 m over the arches): wedge nose, raked screen, fastback roof, swollen arches
+  add(extrudeShape(s=>{s.moveTo(-2.13,0.345);s.lineTo(2.13,0.345);s.lineTo(2.18,0.55);s.lineTo(2.14,0.78);s.lineTo(0.55,0.92);
+    s.lineTo(-1.72,0.95);s.lineTo(-2.1,0.96);s.lineTo(-2.15,0.82);s.lineTo(-2.15,0.4)},1.8,0.045,3),paint);
+  // glasshouse in body colour, with straight lines so the glass and roof panels lie flat on them
+  const cab=[[0.55,0.92],[-0.25,1.37],[-0.98,1.38],[-1.72,0.98],[-1.72,0.93]];
   add(extrudeShape(s=>{s.moveTo(...cab[0]);cab.slice(1).forEach(p=>s.lineTo(...p))},1.44,0.04,3),paint);
   // a thin panel lying on the outline segment a→b (outward is to the left of travel), lifted clear of the bevel
-  const panel=(a,b,w,m,len,off)=>{const dz=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dz,dy);
-    const o=add(rbox(w,0.012,l*len,0.006),m,0,(a[1]+b[1])/2-dz/l*off,(a[0]+b[0])/2+dy/l*off);o.rotation.x=Math.atan2(-dy,dz);return o};
+  const panel=(a,b,w,m,len,off,h=0.012)=>{const dz=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dz,dy);
+    const o=add(rbox(w,h,l*len,Math.min(0.006,h/2-0.001)),m,0,(a[1]+b[1])/2-dz/l*off,(a[0]+b[0])/2+dy/l*off);o.rotation.x=Math.atan2(-dy,dz);return o};
   panel(cab[0],cab[1],1.3,glass,0.9,0.046);                           // windscreen
   panel(cab[1],cab[2],1.34,white,0.94,0.046);                         // white roof: a strong shape from the high camera
-  panel(cab[2],cab[3],1.26,glass,0.86,0.046);                         // rear window
-  panel([1.05,0.877],[0.62,0.9],1.0,black,0.9,0.051);                 // bonnet vents
-  const roofNum=new THREE.Mesh(new THREE.PlaneGeometry(0.82,0.82),new THREE.MeshStandardMaterial({map:numberTexture(false),transparent:true,roughness:0.4}));
-  roofNum.rotation.set(-Math.PI/2,0,Math.PI); roofNum.position.set(0,1.466,-0.6); body.add(roofNum);   // reads upright from behind
+  panel(cab[2],cab[3],1.26,glass,0.88,0.046);                         // rear window
+  // louvres over the rear window, the era's mid-engine signature
+  const lerp2=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+  for(let k=0;k<7;k++){const t=0.1+k*0.13;panel(lerp2(cab[2],cab[3],t-0.025),lerp2(cab[2],cab[3],t+0.025),1.22,black,1,0.09,0.03)}
+  panel([1.05,0.876],[0.62,0.914],0.9,black,0.9,0.051);               // bonnet vents
+  const roofNum=new THREE.Mesh(new THREE.PlaneGeometry(0.74,0.74),new THREE.MeshStandardMaterial({map:numberTexture(false),transparent:true,roughness:0.4}));
+  roofNum.rotation.set(-Math.PI/2,0,Math.PI); roofNum.position.set(0,1.433,-0.62); body.add(roofNum);   // reads upright from behind
   const doorMat=new THREE.MeshStandardMaterial({map:numberTexture(true),transparent:true,roughness:0.4});
-  const sideWin=extrudeShape(s=>{s.moveTo(0.45,0.99);s.lineTo(-0.13,1.35);s.lineTo(-1.03,1.36);s.lineTo(-1.47,1.02);s.lineTo(-1.47,0.99)},0.012,0.004,1);
-  // box flares: squared-off arches with a round opening for the wheel, the signature of the era's rally cars
-  const flare=top=>extrudeShape(s=>{s.moveTo(0.66,-0.08);s.lineTo(0.66,top);s.lineTo(-0.66,top);s.lineTo(-0.66,-0.08);s.lineTo(-0.465,-0.08);s.absarc(0,0,0.475,Math.PI+0.17,-0.17,true)},0.26,0.03,3), flareF=flare(0.41), flareR=flare(0.5);   // front ones stay under the lower bonnet line
+  const sideWin=extrudeShape(s=>{s.moveTo(0.38,0.99);s.lineTo(-0.24,1.33);s.lineTo(-0.95,1.34);s.lineTo(-1.55,1.02);s.lineTo(-1.55,0.99)},0.012,0.004,1);
+  // swollen arches: sloped ends and a big soft bevel, so they read as part of the body, not boxes stuck on
+  const flare=top=>extrudeShape(s=>{s.moveTo(0.78,-0.08);s.lineTo(0.58,top);s.lineTo(-0.58,top);s.lineTo(-0.78,-0.08);s.lineTo(-0.483,-0.08);s.absarc(0,0,0.49,Math.PI+0.17,-0.17,true)},0.32,0.07,4), flareF=flare(0.37), flareR=flare(0.48);
   for(const s of[-1,1]){
     add(sideWin,glass,s*0.725,0,0);                                              // side windows
-    add(rbox(0.016,0.36,0.08,0.005),paint,s*0.729,1.17,-0.6);                    // B pillar
-    add(flareF,paint,s*0.99,0.42,1.33); add(flareR,paint,s*0.99,0.42,-1.33);                   // box flares
-    add(rbox(0.05,0.14,1.26,0.02),black,s*0.905,0.4,0);                          // sills between the flares
-    add(rbox(0.012,0.06,4.1,0.004),white,s*0.904,0.82,0);                        // shoulder stripe
+    add(rbox(0.016,0.33,0.08,0.005),paint,s*0.729,1.17,-0.62);                   // B pillar
+    add(flareF,paint,s*0.94,0.42,1.33); add(flareR,paint,s*0.94,0.42,-1.33);     // arches
+    add(rbox(0.06,0.13,1.2,0.025),black,s*0.92,0.4,0);                           // sills between the arches
+    add(rbox(0.012,0.1,2.8,0.004),white,s*0.904,0.75,-0.05);                     // bold side stripe
+    add(rbox(0.012,0.025,2.8,0.004),black,s*0.904,0.675,-0.05);                  // and its pinstripe
     add(new THREE.BoxGeometry(0.035,0.3,3.4),mudMat,s*0.92,0.55,0);              // mud builds up here
-    const door=new THREE.Mesh(new THREE.PlaneGeometry(0.46,0.46),doorMat); door.position.set(s*0.907,0.6,-0.12); door.rotation.y=s*Math.PI/2; body.add(door);
-    add(rbox(0.42,0.13,0.04,0.015),lamp,s*0.5,0.72,2.235);                       // rectangular headlamps in the grille band
-    add(rbox(0.14,0.13,0.04,0.015),new THREE.MeshBasicMaterial({color:0xffb04a}),s*0.8,0.72,2.235);   // indicators
-    add(rbox(0.14,0.1,0.13,0.03),paint,s*0.86,1.03,0.45);                        // mirrors
+    const door=new THREE.Mesh(new THREE.PlaneGeometry(0.5,0.5),doorMat); door.position.set(s*0.907,0.56,-0.15); door.rotation.y=s*Math.PI/2; body.add(door);
+    add(rbox(0.42,0.13,0.04,0.015),lamp,s*0.5,0.7,2.2);                          // rectangular headlamps in the grille band
+    add(rbox(0.14,0.13,0.04,0.015),new THREE.MeshBasicMaterial({color:0xffb04a}),s*0.8,0.7,2.2);   // indicators
+    add(rbox(0.14,0.1,0.13,0.03),paint,s*0.86,1.02,0.38);                        // mirrors
     add(rbox(0.3,0.3,0.03,0.012),black,s*0.99,0.3,-1.96);                        // mud flaps
+    add(rbox(0.3,0.26,0.03,0.012),black,s*0.99,0.28,0.7);
+    for(const x of[0.55,0.76])add(new THREE.CylinderGeometry(0.075,0.075,0.04,18).rotateX(Math.PI/2),brakeMat,s*x,0.8,-2.2);   // round tail lights
+    add(rbox(0.04,0.26,0.05,0.015),black,s*0.55,1.08,-1.93);                     // wing struts
+    add(rbox(0.025,0.2,0.4,0.01),black,s*0.89,1.22,-1.97);                       // wing end plates
   }
-  add(rbox(1.66,0.2,0.05,0.02),black,0,0.72,2.205);                              // full-width grille band
-  add(rbox(1.88,0.2,0.26,0.05),black,0,0.42,2.15);                               // deep front bumper
-  for(const x of[-0.62,-0.25,0.25,0.62]){add(new THREE.CylinderGeometry(0.075,0.075,0.05,18).rotateX(Math.PI/2),lamp,x,0.43,2.28);add(new THREE.TorusGeometry(0.075,0.012,6,18),chrome,x,0.43,2.305)}   // spot lamps
-  add(rbox(1.6,0.16,0.04,0.015),brakeMat,0,0.78,-2.205);                         // full-width tail-light bar
+  add(rbox(1.66,0.2,0.05,0.02),black,0,0.7,2.17);                                // full-width grille band
+  add(rbox(1.88,0.2,0.26,0.05),black,0,0.42,2.15);                               // deep front air dam
+  add(rbox(1.92,0.03,0.18,0.012),black,0,0.33,2.22);                             // splitter lip
+  // lamp pod on the bonnet nose: four big spot lamps for night stages
+  add(rbox(1.34,0.2,0.16,0.04),black,0,0.9,1.86);
+  for(const x of[-0.48,-0.16,0.16,0.48]){add(new THREE.CylinderGeometry(0.085,0.085,0.05,20).rotateX(Math.PI/2),lamp,x,0.9,1.95);add(new THREE.TorusGeometry(0.085,0.014,6,20),chrome,x,0.9,1.97)}
+  add(rbox(1.7,0.22,0.03,0.015),black,0,0.8,-2.19);                              // black tail panel behind the lamps
   add(rbox(1.88,0.2,0.24,0.05),black,0,0.42,-2.14);                              // rear bumper
-  add(rbox(1.72,0.05,0.24,0.02),black,0,1.0,-1.98);                              // trunk lip spoiler
-  add(rbox(0.3,0.05,0.2,0.02),black,0,1.49,-0.3);                                // roof vent
+  { const w=add(rbox(1.8,0.045,0.38,0.018),black,0,1.22,-1.97); w.rotation.x=-0.08; }   // rear wing
+  add(rbox(0.3,0.05,0.2,0.02),black,0,1.45,-0.4);                                // roof vent
   add(new THREE.TorusGeometry(0.05,0.013,6,14),new THREE.MeshStandardMaterial({color:0xff7a1a,roughness:0.5}),-0.62,0.32,2.3);   // tow hook
   add(new THREE.CylinderGeometry(0.055,0.055,0.22,12).rotateX(Math.PI/2),chrome,0.6,0.34,-2.27);   // exhaust
   // wheels: tyre with rounded shoulders; light rims with six spokes in front of a dark dish
