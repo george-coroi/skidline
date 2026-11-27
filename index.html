@@ -197,11 +197,18 @@ document.body.prepend(renderer.domElement);
 const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,0.5,1200);
 const hemi=new THREE.HemisphereLight(0xffffff,0x444444,1.0); scene.add(hemi);
 const sun=new THREE.DirectionalLight(0xfff1dd,2.4); scene.add(sun,sun.target);
-sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); sun.shadow.bias=-0.0006;
-Object.assign(sun.shadow.camera,{left:-75,right:75,top:75,bottom:-75,near:10,far:260});
+sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); sun.shadow.bias=-0.0002; sun.shadow.normalBias=0.06;   // normalBias stops striped "shadow acne"
+const SHADOW_HALF=90; Object.assign(sun.shadow.camera,{left:-SHADOW_HALF,right:SHADOW_HALF,top:SHADOW_HALF,bottom:-SHADOW_HALF,near:10,far:320});
+const sunDir=new THREE.Vector3(-60,110,40).normalize(), sunX=new THREE.Vector3().crossVectors(new THREE.Vector3(0,1,0),sunDir).normalize(), sunY=new THREE.Vector3().crossVectors(sunDir,sunX), sunC=new THREE.Vector3();
+function placeSun(x,y,z){
+  // snap the shadow box to whole shadow pixels in the light's view, so shadow edges don't crawl as you drive
+  const texel=SHADOW_HALF*2/2048; sunC.set(x,y,z);
+  const a=Math.round(sunC.dot(sunX)/texel)*texel, b=Math.round(sunC.dot(sunY)/texel)*texel, c=sunC.dot(sunDir);
+  sunC.copy(sunX).multiplyScalar(a).addScaledVector(sunY,b).addScaledVector(sunDir,c);
+  sun.target.position.copy(sunC); sun.position.copy(sunC).addScaledVector(sunDir,150);
+}
 addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(state==='editor')drawEditor()});
 const mat=c=>new THREE.MeshStandardMaterial({color:c,flatShading:true,roughness:0.9});
-const jit=(c,r,a=0.08)=>{const k=1-a+r()*a*2;return [c.r*k,c.g*k,c.b*k]};
 
 let stage=null, track=null, obstacles=new Map();
 const sharedMat=new THREE.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:1});
@@ -223,7 +230,8 @@ function buildStage(tr){
       const L0=v(i,c),R0=v(i,c+1),L1=v(i+1,c),R1=v(i+1,c+1);
       pos.push(...L0,...L1,...R0,...R0,...L1,...R1);
       const base=c===0||c===4?rc.clone().lerp(ground,0.5):c===2?rc:rc.clone().multiplyScalar(0.86);
-      const k=jit(base,r,0.05); for(let q=0;q<6;q++) col.push(...k);
+      const f=1+0.035*Math.sin(i*0.045)+0.02*Math.sin(i*0.17);   // slow, smooth variation (per-quad noise made ladder stripes)
+      for(let q=0;q<6;q++) col.push(base.r*f,base.g*f,base.b*f);
     }
   }
   stage.add(meshFrom(pos,col));
@@ -242,7 +250,9 @@ function buildStage(tr){
   for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){
     const a=H(i,j),b=H(i+1,j),c=H(i,j+1),d=H(i+1,j+1);
     tp.push(...a,...c,...b,...b,...c,...d);
-    const k1=jit(ground,r),k2=jit(ground,r); for(let q=0;q<3;q++)tc.push(...k1); for(let q=0;q<3;q++)tc.push(...k2);
+    // smooth colour patches instead of per-triangle noise; both triangles of a cell share a colour
+    const cx=a[0]+4,cz=a[2]+4, patch=0.5+0.5*Math.sin(cx*0.017+Math.sin(cz*0.011)*2)*Math.cos(cz*0.014), k=0.9+patch*0.16+(r()-0.5)*0.03;
+    for(let q=0;q<6;q++)tc.push(ground.r*k,ground.g*k,ground.b*k);
   }
   stage.add(meshFrom(tp,tc));
 
@@ -261,7 +271,8 @@ function buildStage(tr){
   const dummy=new THREE.Object3D();
   const instanced=(geo,material,list,cast=true)=>{const m=new THREE.InstancedMesh(geo,material,list.length);m.castShadow=cast;m.receiveShadow=true;list.forEach((t,i)=>{dummy.position.set(t.x,t.y,t.z);dummy.rotation.set(0,t.ry,0);dummy.scale.setScalar(t.s);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix)});stage.add(m)};
   const solid=(x,z,rad)=>{const k=Math.floor(x/10)+','+Math.floor(z/10);if(!obstacles.has(k))obstacles.set(k,[]);obstacles.get(k).push({x,z,r:rad})};
-  const trees=place(750,W+4,95,(x,y,z)=>({x,y,z,s:0.7+r()*0.8,ry:r()*6.3}));
+  // trees start further back and stay smaller near the road, so they don't block the high camera
+  const trees=place(750,W+9,95,(x,y,z)=>({x,y,z,s:0.6+r()*0.7,ry:r()*6.3}));
   const crown=biome.blob?mergeGeometries([new THREE.IcosahedronGeometry(2.2,0).translate(0,3.2,0),new THREE.IcosahedronGeometry(1.5,0).translate(1.1,4.4,0.3)])
     :mergeGeometries([new THREE.ConeGeometry(2.6,4.2,7).translate(0,3.6,0),new THREE.ConeGeometry(2.0,3.6,7).translate(0,5.6,0),new THREE.ConeGeometry(1.3,2.8,7).translate(0,7.4,0)]);
   instanced(crown,mat(biome.tree),trees);
@@ -370,9 +381,10 @@ function collide(){
 }
 
 // ---------- dust ----------
+function puffTexture(){const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),gr=g.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,'#fff');gr.addColorStop(0.5,'#ffffff88');gr.addColorStop(1,'#fff0');g.fillStyle=gr;g.fillRect(0,0,64,64);return new THREE.CanvasTexture(c)}
 const DUST=500, dPos=new Float32Array(DUST*3).fill(-9999), dCol=new Float32Array(DUST*3), dVel=new Float32Array(DUST*3), dLife=new Float32Array(DUST);
 const dGeo=new THREE.BufferGeometry(); dGeo.setAttribute('position',new THREE.BufferAttribute(dPos,3)); dGeo.setAttribute('color',new THREE.BufferAttribute(dCol,3));
-const dust=new THREE.Points(dGeo,new THREE.PointsMaterial({size:0.9,vertexColors:true,transparent:true,opacity:0.55,depthWrite:false})); dust.frustumCulled=false; scene.add(dust);
+const dust=new THREE.Points(dGeo,new THREE.PointsMaterial({size:1.6,map:puffTexture(),vertexColors:true,transparent:true,opacity:0.5,depthWrite:false})); dust.frustumCulled=false; scene.add(dust);
 let dNext=0, dAcc=0; const tmpC=new THREE.Color();
 function updateDust(dt){
   const slip=Math.abs(car.vr), spd=Math.abs(car.vf), loose=car.surf!=='tarmac';
@@ -393,18 +405,20 @@ function updateDust(dt){
 }
 
 // ---------- skid marks (ring buffer of dark quads under the rear wheels) ----------
-const SKIDS=2400, skidMesh=new THREE.InstancedMesh(new THREE.PlaneGeometry(0.34,0.8).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.22,depthWrite:false}),SKIDS);
+const SKIDS=2400, skidMesh=new THREE.InstancedMesh(new THREE.PlaneGeometry(0.34,1).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.22,depthWrite:false}),SKIDS);
 skidMesh.frustumCulled=false; scene.add(skidMesh); let skidNext=0, skidDist=0;
 const sk=new THREE.Object3D();
 function clearSkids(){sk.position.set(0,-9999,0);sk.updateMatrix();for(let i=0;i<SKIDS;i++)skidMesh.setMatrixAt(i,sk.matrix);skidMesh.instanceMatrix.needsUpdate=true}
 function updateSkids(dt){
   const sliding=Math.abs(car.vr)>2.5||(car.hand&&Math.abs(car.vf)>3);
+  if(!sliding||car.surf==='off'){skidDist=0;return}
   skidDist+=Math.hypot(car.vx,car.vz)*dt;
-  if(!sliding||skidDist<0.7||car.surf==='off')return;
-  skidDist=0; const fx=Math.sin(car.h),fz=Math.cos(car.h);
+  if(skidDist<0.7)return;
+  // each mark is stretched back over the distance since the last one, so the trail never breaks into dashes
+  const len=Math.min(skidDist,4), fx=Math.sin(car.h),fz=Math.cos(car.h), sp=Math.hypot(car.vx,car.vz)||1, bx=car.vx/sp*len/2, bz=car.vz/sp*len/2; skidDist=0;
   for(const s of[-0.95,0.95]){
-    sk.position.set(car.x+fz*s-fx*1.35,car.y+0.03+skidNext*1e-6,car.z-fx*s-fz*1.35);
-    sk.rotation.set(0,Math.atan2(car.vx,car.vz),0); sk.updateMatrix();
+    sk.position.set(car.x+fz*s-fx*1.35-bx,car.y+0.04,car.z-fx*s-fz*1.35-bz);
+    sk.rotation.set(-car.pitch,Math.atan2(car.vx,car.vz),0,'YXZ'); sk.scale.set(1,1,len); sk.updateMatrix();   // tilt with the slope so marks don't sink into hills
     skidMesh.setMatrixAt(skidNext,sk.matrix); skidNext=(skidNext+1)%SKIDS;
   }
   skidMesh.instanceMatrix.needsUpdate=true;
@@ -593,6 +607,7 @@ if(first)history.replaceState(null,'','?stage='+encodeURIComponent(first.code));
 
 // ---------- main loop ----------
 let last=performance.now(), acc=0, camH=car.h, orbit=0;
+const prev={x:car.x,y:car.y,z:car.z,h:car.h,pitch:car.pitch};
 const camPos=new THREE.Vector3(), look=new THREE.Vector3();
 camera.position.set(car.x,car.y+20,car.z-20);
 function frame(now){
@@ -603,6 +618,7 @@ function frame(now){
   if(state==='race'||state==='done'){
     acc+=dt;
     while(acc>=H){
+      prev.x=car.x;prev.y=car.y;prev.z=car.z;prev.h=car.h;prev.pitch=car.pitch;
       step(H,state==='race'?inp:{steer:0,throttle:0,brake:0.6,hand:false});
       if(state==='race'){
         race.t+=H;
@@ -615,27 +631,29 @@ function frame(now){
     race.count-=dt; const c=Math.ceil(race.count);
     $('#count').textContent=race.count>0?c:''; if(race.count<=0){state='race';say('GO',1)}
   }
-  // car visuals
-  carRoot.position.set(car.x,car.y,car.z); carRoot.rotation.y=car.h; carRoot.rotation.x=-car.pitch;
+  // draw the car between its last two physics positions, so motion is smooth at any screen refresh rate
+  const al=(state==='race'||state==='done')?acc/H:1, L=(a,b)=>a+(b-a)*al;
+  const P={x:L(prev.x,car.x),y:L(prev.y,car.y),z:L(prev.z,car.z),h:L(prev.h,car.h),pitch:L(prev.pitch,car.pitch)};
+  if(al===1)Object.assign(prev,P);
+  carRoot.position.set(P.x,P.y,P.z); carRoot.rotation.y=P.h; carRoot.rotation.x=-P.pitch;
   body.rotation.z=clamp(-car.vr*0.012-car.yawV*Math.abs(car.vf)*0.0025,-0.12,0.12);
   body.rotation.x=clamp(-car.throttle*0.02,-0.05,0.05);
   fronts.forEach(p=>p.rotation.y=car.steer*0.45); spins.forEach(s=>s.rotation.x+=car.vf*dt/0.4);
   updateDust(dt); updateSkids(dt); updateAudio();
-  sun.position.set(car.x-60,car.y+110,car.z+40); sun.target.position.set(car.x,car.y,car.z);
+  placeSun(P.x+Math.sin(P.h)*45,P.y,P.z+Math.cos(P.h)*45);   // shadow box sits ahead of the car, where you look
   // camera: high angled view by default, C switches to a low chase view
   if(state==='menu'){
-    orbit+=dt*0.15; camPos.set(car.x+Math.sin(orbit)*22,car.y+16,car.z+Math.cos(orbit)*22);
-    camera.position.lerp(camPos,1-Math.exp(-3*dt)); camera.lookAt(car.x,car.y+1,car.z); camH=car.h;
+    orbit+=dt*0.15; camPos.set(P.x+Math.sin(orbit)*22,P.y+16,P.z+Math.cos(orbit)*22);
+    camera.position.lerp(camPos,1-Math.exp(-3*dt)); camera.lookAt(P.x,P.y+1,P.z); camH=P.h;
   } else {
     const spd=Math.hypot(car.vx,car.vz), velH=Math.atan2(car.vx,car.vz);
-    let target=car.h; if(spd>3&&car.vf>0){let d=((velH-car.h+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;target=car.h+d*0.5}
-    let d=((target-camH+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI; camH+=d*Math.min(1,(camMode?5:3)*dt);
+    let target=P.h; if(spd>3&&car.vf>0){let d=((velH-P.h+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;target=P.h+d*0.5}
+    let d=((target-camH+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI; camH+=d*Math.min(1,(camMode?5:2.5)*dt);
     const dist=camMode?8:16, hgt=camMode?3.4:15, ahead=camMode?5:8, fx=Math.sin(camH), fz=Math.cos(camH);
-    camPos.set(car.x-fx*dist,car.y+hgt,car.z-fz*dist);
-    camera.position.lerp(camPos,1-Math.exp(-8*dt));
-    look.set(car.x+fx*ahead,car.y+0.8,car.z+fz*ahead); camera.lookAt(look);
-    const fov=(camMode?62:48)+Math.min(spd,50)*(camMode?0.25:0.12);
-    camera.fov+=(fov-camera.fov)*Math.min(1,3*dt); camera.updateProjectionMatrix();
+    // the camera keeps a fixed offset from the car (no position lag), only its angle eases, so nothing smears
+    camera.position.set(P.x-fx*dist,P.y+hgt,P.z-fz*dist);
+    look.set(P.x+fx*ahead,P.y+0.8,P.z+fz*ahead); camera.lookAt(look);
+    const fov=camMode?62:48; if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix()}
   }
   // HUD
   if(race&&state!=='menu'){
@@ -648,7 +666,7 @@ function frame(now){
   renderer.render(scene,camera);
 }
 requestAnimationFrame(frame);
-window.__skid={car,get state(){return state},startStage,encodeCustom,ed,openEditor,drawEditor};   // handle for automated tests
+window.__skid={get track(){return track},car,get state(){return state},startStage,encodeCustom,ed,openEditor,drawEditor};   // handle for automated tests
 </script>
 </body>
 </html>
