@@ -25,6 +25,7 @@ button,input{font:inherit;color:inherit}
 #intro b{display:block;font-size:clamp(40px,7vw,76px);font-weight:900;font-stretch:var(--wide);letter-spacing:-.02em;line-height:1}
 #intro span{display:block;margin-top:12px;font-size:12px;font-weight:700;font-stretch:var(--narrow);letter-spacing:.18em;text-transform:uppercase;opacity:.9}
 #finishFlash{top:38%;font-size:clamp(48px,8vw,92px);font-weight:900;font-stretch:var(--wide);letter-spacing:-.02em}
+#finishFlash small{display:block;font-size:13px;font-weight:800;font-stretch:var(--narrow);letter-spacing:.3em;color:var(--accent);margin-bottom:6px}
 #intro.on,#finishFlash.on{opacity:1;transform:none}
 #time{position:absolute;top:24px;left:50%;transform:translateX(-50%);font-size:34px;font-weight:800;font-stretch:var(--wide);letter-spacing:-.01em}
 #msg{position:absolute;top:70px;left:50%;transform:translateX(-50%);font-size:12px;font-weight:800;font-stretch:var(--narrow);letter-spacing:.2em;text-transform:uppercase;color:var(--accent);white-space:nowrap}
@@ -73,7 +74,20 @@ h2{font-size:30px;font-weight:800;font-stretch:var(--wide);letter-spacing:-.02em
 kbd{justify-self:start;font:inherit;font-size:11px;font-weight:700;font-stretch:var(--narrow);letter-spacing:.08em;color:var(--ink);border:1px solid #f2eee633;border-bottom-width:2px;border-radius:3px;padding:2px 6px;white-space:nowrap}
 .note{margin-top:14px;font-size:12px;color:var(--dim);line-height:1.5}
 .big{font-size:60px;font-weight:900;font-stretch:var(--wide);letter-spacing:-.03em;margin:18px 0 10px}
-.splits{font-size:13px;color:var(--dim);line-height:1.8;margin-bottom:22px}
+/* results: medal disc, medal-coloured title, the time, then a medal ladder and splits as ruled lists */
+#done{--medal:var(--ink)}
+.result{display:flex;align-items:center;gap:20px}
+.result .sub{margin:6px 0 0}
+.medal{flex:none;width:84px;height:84px;border-radius:50%;display:grid;place-items:center;background:var(--medal);box-shadow:inset 0 0 0 5px #0000002e,inset 0 0 0 9px #ffffff2b,0 10px 28px #0007}
+.medal b{font-size:30px;font-weight:900;font-stretch:var(--wide);color:#14110d;letter-spacing:-.03em}
+#doneTitle{font-size:40px;color:var(--medal)}
+.delta{font-size:11px;font-weight:700;font-stretch:var(--narrow);letter-spacing:.18em;text-transform:uppercase;color:var(--dim);margin-bottom:24px}
+.list{list-style:none;margin:0 0 20px;border-top:1px solid var(--line)}
+.list li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px;color:var(--dim)}
+.list b{color:var(--ink);font-weight:700}
+.list i{width:10px;height:10px;border-radius:50%;margin-right:10px;flex:none}
+.list span{flex:1;display:flex;align-items:center}
+.list li.on{color:var(--ink)} .list li.on b{color:var(--medal)}
 #editor{position:fixed;inset:0;display:none;background:#1b1e1a}
 #editor.on{display:block}
 #edCanvas{width:100%;height:100%;cursor:crosshair}
@@ -112,10 +126,11 @@ kbd{justify-self:start;font:inherit;font-size:11px;font-weight:700;font-stretch:
 </div></div>
 
 <div class="screen" id="done"><div class="card">
-  <h2>Stage complete</h2>
-  <p class="sub" id="doneCode"></p>
+  <div class="result"><div class="medal" id="medal" aria-hidden="true"><b id="medalPos"></b></div><div><h2 id="doneTitle">Stage complete</h2><p class="sub" id="doneCode"></p></div></div>
   <div class="big" id="doneTime"></div>
-  <div class="splits" id="doneSplits"></div>
+  <div class="delta" id="doneDelta"></div>
+  <ol class="list" id="ladder"></ol>
+  <ol class="list" id="doneSplits"></ol>
   <button class="btn main" id="share">Copy challenge link</button>
   <button class="btn" id="retry">Retry stage</button>
   <button class="btn" id="editThis" hidden>Edit this track</button>
@@ -149,12 +164,12 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 await Promise.race([document.fonts.ready.then(()=>document.fonts.load('900 80px Archivo')),new Promise(r=>setTimeout(r,1500))]).catch(()=>{});
 
 const $ = s => document.querySelector(s);
-const W = 5, STEP = 2;            // road half-width, metres between road samples
+const W = 6.5, STEP = 2;           // road half-width, metres between road samples
 const SURF = {
   tarmac:{grip:0.95, top:1.0, col:0x4a4b4f, name:'TARMAC', dust:0xd8d8d8},
   gravel:{grip:0.5, top:0.93, col:0xa8865a, name:'GRAVEL', dust:0xc9a777},
   snow:{grip:0.36, top:0.88, col:0xe6ecf0, name:'SNOW', dust:0xffffff},
-  off:{grip:0.3, top:0.4, name:'OFF ROAD'}
+  off:{grip:0.42, top:0.72, name:'OFF ROAD'}   // grass costs time but doesn't stop you dead: more fun than realistic
 };
 const SURF_KEYS=['gravel','tarmac','snow'];
 const BIOMES = [
@@ -201,9 +216,11 @@ function makeTrack(code){
   if(!custom){
     // a closed circuit: the distance from a centre rises and falls in a few smooth waves, giving lobes, hairpins and long sweepers.
     // Seen from the centre the loop never doubles back, so it cannot cross itself; parts that come too close are retried with calmer waves.
-    const waves=[[2,0.3],[3,0.26],[4,0.16],[5,0.12],[7,0.07],[11,0.03]].map(([k,m])=>({k,a:rnd()*m,p:rnd()*6.3})), K=72, jit=[...Array(K)].map(()=>rnd()-0.5), dir=rnd()<0.5?1:-1;
+    const waves=[[2,0.3],[3,0.26],[4,0.16],[5,0.12],[7,0.07],[11,0.03]].map(([k,m])=>({k,a:rnd()*m,p:rnd()*6.3})), K=120, jit=[...Array(K)].map(()=>rnd()-0.5), dir=rnd()<0.5?1:-1;
     // narrow pockets cut in or pushed out of the loop: each gives a pair of tight corners or a hairpin
     const pockets=[...Array(3+Math.floor(rnd()*3))].map(()=>({at:0.6+rnd()*5.1,a:(rnd()<0.6?-1:1)*(0.22+rnd()*0.28),w:0.1+rnd()*0.12}));
+    // fingers: long narrow pushes outward; the road runs out, turns through a true 180° hairpin at the tip and comes back
+    for(let f=0,m=1+Math.floor(rnd()*2);f<m;f++)pockets.push({at:0.8+f*2.6+rnd()*1.6,a:0.42+rnd()*0.2,w:0.075+rnd()*0.02});
     const wrapA=a=>((a+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;
     for(let calm=1;calm>0.2;calm*=0.75){
       ctrl.length=0;
@@ -336,7 +353,7 @@ function placeSun(x,y,z){
 const composer=new EffectComposer(renderer,new THREE.WebGLRenderTarget(innerWidth,innerHeight,{type:THREE.HalfFloatType,samples:4}));
 composer.addPass(new RenderPass(scene,camera));
 const gtao=new GTAOPass(scene,camera,innerWidth,innerHeight); gtao.blendIntensity=0.85;
-gtao.updateGtaoMaterial({radius:2.2,distanceExponent:1.4,thickness:2,scale:1.2,samples:12}); composer.addPass(gtao);
+gtao.updateGtaoMaterial({radius:1.6,distanceExponent:1.4,thickness:0.8,scale:1.0,samples:12});   // smaller radius and thickness: thin things like spectators no longer get a dark wedge cut into them composer.addPass(gtao);
 const bloom=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),0.22,0.5,0.95); composer.addPass(bloom);
 composer.addPass(new OutputPass());
 // final grade, so the whole frame reads as one look: gentle contrast curve, warm highlights, cool shadows, soft vignette
@@ -478,8 +495,10 @@ function buildStage(tr){
   instanced(new THREE.BoxGeometry(0.14,1.3,0.14).translate(0,0.65,0),mat(0xd9d2c3),fencePosts);
   instanced(new THREE.BoxGeometry(0.06,0.12,1),mat(0xe23b3b),rails);
   // people: dark trousers and a jacket (vertex colours keep the legs dark while the instance colour paints the jacket), and a head
-  const person=mergeGeometries([tintGeo(new RoundedBoxGeometry(0.34,0.84,0.2,2,0.06).translate(0,0.42,0),0.16),tintGeo(new RoundedBoxGeometry(0.46,0.62,0.27,2,0.09).translate(0,1.12,0),1)]);
-  crowd={bodies,heads,bm:instanced(person,new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.85}),bodies),hm:instanced(new THREE.SphereGeometry(0.125,12,8).translate(0,1.6,0),mat(0xffffff),heads)};
+  const person=mergeGeometries([tintGeo(new RoundedBoxGeometry(0.4,0.8,0.26,2,0.07).translate(0,0.4,0),0.16),tintGeo(new RoundedBoxGeometry(0.56,0.62,0.34,2,0.12).translate(0,1.08,0),1)]);
+  crowd={bodies,heads,bm:instanced(person,new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.85}),bodies),hm:instanced(new THREE.SphereGeometry(0.15,14,10).translate(0,1.55,0),mat(0xffffff),heads)};
+  // they hop when the car is near, so never let the renderer skip them on stale bounds
+  for(const m of[crowd.bm,crowd.hm])if(m)m.frustumCulled=false;
 
   // trees start further back and stay smaller near the road, so they don't block the high camera; two kinds per biome
   // height varies on its own (sy) so the forest edge is a ragged skyline, not a row of copies
@@ -680,48 +699,47 @@ function numberTexture(plate){   // plate: the white door panel; without it, jus
   const black=new THREE.MeshStandardMaterial({color:0x17181b,roughness:0.6}), white=new THREE.MeshPhysicalMaterial({color:0xf2eee6,roughness:0.3,clearcoat:1,clearcoatRoughness:0.08});
   const glass=new THREE.MeshPhysicalMaterial({color:0x0d1318,roughness:0.04,metalness:0.2,clearcoat:1,clearcoatRoughness:0.02});
   const chrome=new THREE.MeshStandardMaterial({color:0xc4c8cc,metalness:1,roughness:0.22}), lamp=new THREE.MeshBasicMaterial({color:0xfff4d6});
-  // lower body, finished 4.35 m long, 1.76 m wide, 0.3 to 1.03 m high: rounded nose, bonnet rising to the screen, flat shoulder, short tail
-  add(extrudeShape(s=>{s.moveTo(-2.0,0.4);s.lineTo(1.85,0.4);s.quadraticCurveTo(2.1,0.42,2.1,0.6);s.quadraticCurveTo(2.08,0.79,1.8,0.8);s.lineTo(0.75,0.93);
-    s.lineTo(-1.95,0.93);s.quadraticCurveTo(-2.05,0.93,-2.05,0.8);s.lineTo(-2.05,0.5);s.quadraticCurveTo(-2.05,0.4,-2.0,0.4)},1.76,0.1),paint);
-  // cabin in body colour, with straight screen and roof lines so the glass and roof panels can lie flat on them
-  const cab=[[0.7,0.98],[-0.02,1.46],[-1.3,1.47],[-1.86,1.06],[-1.86,0.98]];
-  add(extrudeShape(s=>{s.moveTo(...cab[0]);cab.slice(1).forEach(p=>s.lineTo(...p))},1.46,0.06,3),paint);
+  // 80s rally coupé, finished about 4.45 m long and 1.8 m wide: crisp, boxy panels (small bevels), long flat bonnet, short trunk
+  add(extrudeShape(s=>{s.moveTo(-2.13,0.345);s.lineTo(2.13,0.345);s.lineTo(2.17,0.6);s.lineTo(2.12,0.82);s.lineTo(0.62,0.9);
+    s.lineTo(-1.66,0.93);s.lineTo(-2.1,0.93);s.lineTo(-2.15,0.8);s.lineTo(-2.15,0.4)},1.8,0.045,3),paint);
+  // upright glasshouse in body colour, with straight lines so the glass and roof panels lie flat on them
+  const cab=[[0.6,0.9],[-0.14,1.4],[-1.06,1.41],[-1.64,0.96],[-1.64,0.9]];
+  add(extrudeShape(s=>{s.moveTo(...cab[0]);cab.slice(1).forEach(p=>s.lineTo(...p))},1.44,0.04,3),paint);
   // a thin panel lying on the outline segment a→b (outward is to the left of travel), lifted clear of the bevel
   const panel=(a,b,w,m,len,off)=>{const dz=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dz,dy);
     const o=add(rbox(w,0.012,l*len,0.006),m,0,(a[1]+b[1])/2-dz/l*off,(a[0]+b[0])/2+dy/l*off);o.rotation.x=Math.atan2(-dy,dz);return o};
-  panel(cab[0],cab[1],1.28,glass,0.88,0.066);                         // windscreen
-  panel(cab[1],cab[2],1.32,white,0.95,0.066);                         // white roof: a strong shape from the high camera
-  panel(cab[2],cab[3],1.22,glass,0.8,0.066);                          // rear window
-  panel([1.3,0.862],[0.75,0.93],1.05,black,0.95,0.106);               // matte bonnet panel against glare
-  const roofNum=new THREE.Mesh(new THREE.PlaneGeometry(0.86,0.86),new THREE.MeshStandardMaterial({map:numberTexture(false),transparent:true,roughness:0.4}));
-  roofNum.rotation.set(-Math.PI/2,0,Math.PI); roofNum.position.set(0,1.548,-0.68); body.add(roofNum);   // reads upright from behind
+  panel(cab[0],cab[1],1.3,glass,0.9,0.046);                           // windscreen
+  panel(cab[1],cab[2],1.34,white,0.94,0.046);                         // white roof: a strong shape from the high camera
+  panel(cab[2],cab[3],1.26,glass,0.86,0.046);                         // rear window
+  panel([1.05,0.877],[0.62,0.9],1.0,black,0.9,0.051);                 // bonnet vents
+  const roofNum=new THREE.Mesh(new THREE.PlaneGeometry(0.82,0.82),new THREE.MeshStandardMaterial({map:numberTexture(false),transparent:true,roughness:0.4}));
+  roofNum.rotation.set(-Math.PI/2,0,Math.PI); roofNum.position.set(0,1.466,-0.6); body.add(roofNum);   // reads upright from behind
   const doorMat=new THREE.MeshStandardMaterial({map:numberTexture(true),transparent:true,roughness:0.4});
-  const sideWin=extrudeShape(s=>{s.moveTo(0.5,1.07);s.lineTo(-0.05,1.4);s.lineTo(-1.26,1.41);s.lineTo(-1.7,1.09);s.lineTo(-1.7,1.07)},0.012,0.004,1);
-  const flare=extrudeShape(s=>{s.absarc(0,0,0.53,-0.15,Math.PI+0.15,false);s.absarc(0,0,0.5,Math.PI+0.15,-0.15,true)},0.24,0.035,3);
+  const sideWin=extrudeShape(s=>{s.moveTo(0.45,0.99);s.lineTo(-0.13,1.35);s.lineTo(-1.03,1.36);s.lineTo(-1.47,1.02);s.lineTo(-1.47,0.99)},0.012,0.004,1);
+  // box flares: squared-off arches with a round opening for the wheel, the signature of the era's rally cars
+  const flare=top=>extrudeShape(s=>{s.moveTo(0.66,-0.08);s.lineTo(0.66,top);s.lineTo(-0.66,top);s.lineTo(-0.66,-0.08);s.lineTo(-0.465,-0.08);s.absarc(0,0,0.475,Math.PI+0.17,-0.17,true)},0.26,0.03,3), flareF=flare(0.41), flareR=flare(0.5);   // front ones stay under the lower bonnet line
   for(const s of[-1,1]){
-    add(sideWin,glass,s*0.735,0,0);                                              // side windows
-    add(rbox(0.016,0.36,0.1,0.005),paint,s*0.739,1.24,-0.52);                    // B pillar
-    for(const z of[1.33,-1.33])add(flare,paint,s*0.95,0.42,z);                   // flared wheel arches
-    add(rbox(0.05,0.15,2.1,0.02),black,s*0.885,0.38,0);                          // sills
-    add(rbox(0.012,0.07,3.7,0.004),white,s*0.884,0.8,-0.1);                      // shoulder stripe
-    add(new THREE.BoxGeometry(0.035,0.3,3.4),mudMat,s*0.9,0.55,0);               // mud builds up here
-    const door=new THREE.Mesh(new THREE.PlaneGeometry(0.46,0.46),doorMat); door.position.set(s*0.891,0.6,-0.3); door.rotation.y=s*Math.PI/2; body.add(door);
-    add(rbox(0.36,0.12,0.05,0.025),lamp,s*0.6,0.66,2.185);                       // headlights
-    add(rbox(0.34,0.11,0.05,0.025),brakeMat,s*0.62,0.86,-2.165);                 // brake lights
-    add(rbox(0.14,0.1,0.13,0.04),paint,s*0.83,1.12,0.52);                        // mirrors
-    add(rbox(0.28,0.3,0.03,0.012),black,s*0.92,0.33,-1.88);                      // mud flaps
-    add(rbox(0.03,0.13,0.36,0.012),black,s*0.84,1.62,-1.74);                     // wing end plates
-    add(rbox(0.04,0.38,0.18,0.015),black,s*0.5,1.43,-1.66);                      // wing stands
+    add(sideWin,glass,s*0.725,0,0);                                              // side windows
+    add(rbox(0.016,0.36,0.08,0.005),paint,s*0.729,1.17,-0.6);                    // B pillar
+    add(flareF,paint,s*0.99,0.42,1.33); add(flareR,paint,s*0.99,0.42,-1.33);                   // box flares
+    add(rbox(0.05,0.14,1.26,0.02),black,s*0.905,0.4,0);                          // sills between the flares
+    add(rbox(0.012,0.06,4.1,0.004),white,s*0.904,0.82,0);                        // shoulder stripe
+    add(new THREE.BoxGeometry(0.035,0.3,3.4),mudMat,s*0.92,0.55,0);              // mud builds up here
+    const door=new THREE.Mesh(new THREE.PlaneGeometry(0.46,0.46),doorMat); door.position.set(s*0.907,0.6,-0.12); door.rotation.y=s*Math.PI/2; body.add(door);
+    add(rbox(0.42,0.13,0.04,0.015),lamp,s*0.5,0.72,2.235);                       // rectangular headlamps in the grille band
+    add(rbox(0.14,0.13,0.04,0.015),new THREE.MeshBasicMaterial({color:0xffb04a}),s*0.8,0.72,2.235);   // indicators
+    add(rbox(0.14,0.1,0.13,0.03),paint,s*0.86,1.03,0.45);                        // mirrors
+    add(rbox(0.3,0.3,0.03,0.012),black,s*0.99,0.3,-1.96);                        // mud flaps
   }
-  add(rbox(1.7,0.045,0.42,0.02),black,0,1.62,-1.74);                             // rear wing
-  add(rbox(0.34,0.06,0.2,0.025),black,0,1.56,-0.18);                             // roof vent
-  add(rbox(1.25,0.17,0.14,0.04),black,0,0.94,1.98);                              // lamp pod for night stages
-  for(const x of[-0.45,-0.15,0.15,0.45]){add(new THREE.CylinderGeometry(0.075,0.075,0.05,18).rotateX(Math.PI/2),lamp,x,0.94,2.06);add(new THREE.TorusGeometry(0.075,0.012,6,18),chrome,x,0.94,2.085)}
-  add(rbox(0.8,0.12,0.04,0.02),black,0,0.5,2.2);                                 // grille
-  add(rbox(1.74,0.08,0.3,0.03),black,0,0.31,2.1);                                // splitter
-  add(rbox(1.5,0.12,0.2,0.03),black,0,0.33,-2.1);                                // diffuser
-  add(new THREE.TorusGeometry(0.05,0.013,6,14),new THREE.MeshStandardMaterial({color:0xff7a1a,roughness:0.5}),-0.62,0.36,2.24);   // tow hook
-  add(new THREE.CylinderGeometry(0.055,0.055,0.22,12).rotateX(Math.PI/2),chrome,0.55,0.36,-2.18);   // exhaust
+  add(rbox(1.66,0.2,0.05,0.02),black,0,0.72,2.205);                              // full-width grille band
+  add(rbox(1.88,0.2,0.26,0.05),black,0,0.42,2.15);                               // deep front bumper
+  for(const x of[-0.62,-0.25,0.25,0.62]){add(new THREE.CylinderGeometry(0.075,0.075,0.05,18).rotateX(Math.PI/2),lamp,x,0.43,2.28);add(new THREE.TorusGeometry(0.075,0.012,6,18),chrome,x,0.43,2.305)}   // spot lamps
+  add(rbox(1.6,0.16,0.04,0.015),brakeMat,0,0.78,-2.205);                         // full-width tail-light bar
+  add(rbox(1.88,0.2,0.24,0.05),black,0,0.42,-2.14);                              // rear bumper
+  add(rbox(1.72,0.05,0.24,0.02),black,0,1.0,-1.98);                              // trunk lip spoiler
+  add(rbox(0.3,0.05,0.2,0.02),black,0,1.49,-0.3);                                // roof vent
+  add(new THREE.TorusGeometry(0.05,0.013,6,14),new THREE.MeshStandardMaterial({color:0xff7a1a,roughness:0.5}),-0.62,0.32,2.3);   // tow hook
+  add(new THREE.CylinderGeometry(0.055,0.055,0.22,12).rotateX(Math.PI/2),chrome,0.6,0.34,-2.27);   // exhaust
   // wheels: tyre with rounded shoulders; light rims with six spokes in front of a dark dish
   const rubber=new THREE.MeshStandardMaterial({color:0x1b1b1c,roughness:0.92}), rimMat=new THREE.MeshStandardMaterial({color:0xe9e5dc,metalness:0.35,roughness:0.32}), dishMat=new THREE.MeshStandardMaterial({color:0x2a2c30,metalness:0.4,roughness:0.5});
   const tyre=mergeGeometries([new THREE.TorusGeometry(0.31,0.11,10,28).rotateY(Math.PI/2),new THREE.CylinderGeometry(0.41,0.41,0.22,28,1,true).rotateZ(Math.PI/2)]);
@@ -748,7 +766,7 @@ function ground(){
   car.d=dx*t.tz[i]-dz*t.tx[i];
   const k0=Math.max(i-1,0), fwd=dx*t.tx[i]+dz*t.tz[i];   // measure against the real gap to the neighbouring sample, not an assumed 2 m
   const along=clamp(fwd/(Math.hypot(fwd>=0?t.px[j]-t.px[i]:t.px[i]-t.px[k0],fwd>=0?t.pz[j]-t.pz[i]:t.pz[i]-t.pz[k0])||STEP),-1,1), yRoad=along>=0?t.py[i]+(t.py[j]-t.py[i])*along:t.py[i]+(t.py[i]-t.py[Math.max(i-1,0)])*along;
-  const ad=Math.abs(car.d), off=ad>W+0.3;
+  const ad=Math.abs(car.d), off=ad>W+1.6;   // the loose verge still counts as road; only the grass beyond is off road
   car.surf=off?'off':t.surf[i];
   car.roadPitch=Math.atan2(t.py[j]-t.py[Math.max(i-1,0)],STEP*2);
   // the verge slopes gently down from the road edge, so crossing it never makes a sudden step
@@ -765,7 +783,7 @@ function land(hit){
 // ---------- physics (fixed step) ----------
 function step(dt,inp){
   const g=SURF[car.surf].grip, top=SURF[car.surf].top, fx=Math.sin(car.h), fz=Math.cos(car.h), rx=fz, rz=-fx;
-  car.steer+=(inp.steer-car.steer)*Math.min(1,7*dt);
+  car.steer+=(inp.steer-car.steer)*Math.min(1,11*dt);
   let vf=car.vx*fx+car.vz*fz, vr=car.vx*rx+car.vz*rz;
   if(car.air){ car.yawV*=1-0.8*dt; car.yawV+=car.steer*0.6*dt; }   // no tyre grip in the air, just a little air control
   else{
@@ -773,13 +791,15 @@ function step(dt,inp){
   if(inp.throttle>0) vf+=inp.throttle*25*(0.45+0.55*g)*Math.max(0,1-vf/maxV)*dt;
   if(inp.brake>0){ if(vf>0.5) vf-=inp.brake*30*(0.4+0.6*g)*dt; else vf=Math.max(-12,vf-inp.brake*12*dt); }
   if(!inp.throttle&&!inp.brake) vf-=Math.sign(vf)*Math.min(Math.abs(vf),2*dt);
-  vf-=vf*(0.1+(car.surf==='off'?1.6:0)+(car.puddle?1.2:0))*dt;
+  vf-=vf*(0.1+(car.surf==='off'?0.45:0)+(car.puddle?1.2:0))*dt;
   vf-=car.roadPitch*9*dt;                                 // hills slow you uphill, speed you up downhill
   if(inp.hand) vf-=Math.sign(vf)*Math.min(Math.abs(vf),8*dt);
-  vr-=vr*Math.min(1,(inp.hand?1.0:6*g+0.8)*dt);             // tyres kill sideways slide; less grip = longer drifts
-  const auth=Math.min(1,Math.abs(vf)/6)/(1+Math.abs(vf)*0.022);
-  let yaw=car.steer*2.7*auth*(vf<0?-1:1); if(inp.hand)yaw*=1.5;
-  car.yawV+=(yaw-car.yawV)*Math.min(1,(3+7*g)*dt);
+  vr-=vr*Math.min(1,(inp.hand?1.0:7*g+1.6)*dt);             // tyres kill sideways slide; less grip = longer drifts
+  // steering: more lock at low speed so hairpins are drivable, and the car answers the wheel quicker
+  const auth=Math.min(1,Math.abs(vf)/4)/(1+Math.abs(vf)*0.02);
+  let yaw=car.steer*(2.7+1.2*clamp(1-Math.abs(vf)/20,0,1))*auth*(vf<0?-1:1); if(inp.hand)yaw*=1.6;
+  car.yawV+=(yaw-car.yawV)*Math.min(1,(5+7*g)*dt);
+  if(inp.hold&&Math.abs(vf)<1){vf=0;vr*=0.9}   // after the finish: come to rest and stay there, never roll back
   }
   car.vf=vf; car.vr=vr; car.throttle=inp.throttle; car.hand=inp.hand; car.brake=inp.brake;
   car.vx=fx*vf+rx*vr; car.vz=fz*vf+rz*vr;
@@ -880,7 +900,7 @@ let audio=null, muted=store.get('muted')==='1';
 function ensureAudio(){
   if(audio){audio.ctx.resume();return}
   try{
-    const ctx=new AudioContext(), out=ctx.createDynamicsCompressor(); out.connect(ctx.destination);
+    const ctx=new AudioContext(), out=ctx.createDynamicsCompressor(), vol=ctx.createGain(); vol.gain.value=0.38; out.connect(vol); vol.connect(ctx.destination);   // quieter by default
     // engine: three detuned oscillators -> soft distortion -> filter that opens with the throttle
     const oscs=[['sawtooth',1,0.5],['square',0.5,0.35],['sawtooth',2.01,0.18]].map(([type,mul,vol])=>{const o=ctx.createOscillator(),g=ctx.createGain();o.type=type;g.gain.value=vol;o.connect(g);o.start();return {o,g,mul}});
     const shaper=ctx.createWaveShaper(), curve=new Float32Array(256); for(let i=0;i<256;i++){const x=i/128-1;curve[i]=Math.tanh(x*2.5)} shaper.curve=curve;
@@ -998,13 +1018,19 @@ function finish(){
   const total=race.t+race.pen, key='best-'+hashStr(race.code), prev=race.prevBest;
   if(!prev||total<prev){store.set(key,total.toFixed(2));store.set('splits-'+hashStr(race.code),JSON.stringify(race.splits))}
   beep(1760,0.4); $('#hud').classList.remove('on'); say('');
-  $('#finishFlash').textContent=fmt(total); $('#finishFlash').classList.add('on');
+  $('#finishFlash').innerHTML='<small>FINISH</small>'+fmt(total); $('#finishFlash').classList.add('on');
 }
 function showResults(){
   const total=race.t+race.pen, prev=race.prevBest; $('#finishFlash').classList.remove('on');
   $('#doneCode').textContent=(track.custom?'Custom track':'Stage '+race.code)+(race.pen?' · includes '+race.pen+'s penalty':'');
-  $('#doneTime').textContent=fmt(total)+' · '+medalFor(total);
-  $('#doneSplits').innerHTML=race.splits.map((s,i)=>'Checkpoint '+(i+1)+' · '+fmt(s)).join('<br>')+'<br>'+(prev&&prev<total?'Your best · '+fmt(prev):'New best time')+'<br>'+track.medals.map(([m,t])=>m+' '+fmt(t)).join(' · ');
+  const m=medalFor(total), MC={GOLD:'#e8bb4c',SILVER:'#c9ced5',BRONZE:'#c8844f'}, best=bestSplits();
+  $('#done').style.setProperty('--medal',MC[m]||'var(--ink)'); $('#medal').hidden=!MC[m];
+  $('#medalPos').textContent={GOLD:'1',SILVER:'2',BRONZE:'3'}[m]||'';
+  $('#doneTitle').textContent=MC[m]?m[0]+m.slice(1).toLowerCase():'Stage complete';
+  $('#doneTime').textContent=fmt(total);
+  $('#doneDelta').textContent=!prev?'First finish on this stage':Math.abs(total-prev)<0.005?'Matches your best':total<prev?'New best · '+(prev-total).toFixed(2)+' s faster':'+'+(total-prev).toFixed(2)+' s off your best ('+fmt(prev)+')';
+  $('#ladder').innerHTML=track.medals.map(([n,t])=>`<li class="${n===m?'on':''}"><span><i style="background:${MC[n]}"></i>${n[0]+n.slice(1).toLowerCase()}</span><b>${fmt(t)}</b></li>`).join('');
+  $('#doneSplits').innerHTML=race.splits.map((s,i)=>`<li><span>Split ${i+1}</span>${best[i]&&Math.abs(s-best[i])>=0.005?`<small>${s-best[i]<=0?'−':'+'}${Math.abs(s-best[i]).toFixed(2)}</small>`:''}<b>${fmt(s)}</b></li>`).join('');
   $('#done').classList.add('on'); $('#share').textContent='Copy challenge link';
   $('#editThis').hidden=!track.custom;
 }
@@ -1117,7 +1143,8 @@ const prev={x:car.x,y:car.y,z:car.z,h:car.h,pitch:car.pitch};
 const camPos=new THREE.Vector3(), look=new THREE.Vector3();
 camera.position.set(car.x,car.y+20,car.z-20);
 function frame(now){
-  const dt=clamp((now-last)/1000,0,0.05); last=now;   // never negative: a background tab can hand back an older timestamp, which made the camera fly off
+  // time comes from one clock: the frame timestamp can run on a different clock from performance.now (backwards, in some tabs)
+  const t=performance.now(), dt=clamp((t-last)/1000,0,0.05); last=t;
   if(state==='editor')return;
   fpsN++; fpsT+=dt;
   if(fpsT>=0.5){const fps=fpsN/fpsT;$('#fps').textContent=Math.round(fps)+' FPS · '+quality.toUpperCase();fpsN=fpsT=0;
@@ -1131,7 +1158,7 @@ function frame(now){
     acc+=simDt;
     while(acc>=H){
       prev.x=car.x;prev.y=car.y;prev.z=car.z;prev.h=car.h;prev.pitch=car.pitch;
-      step(H,state==='race'?inp:{steer:0,throttle:0,brake:0.6,hand:false});
+      step(H,state==='race'?inp:{steer:0,throttle:0,brake:car.vf>0.5?0.7:0,hand:false,hold:true});
       if(state==='race'){
         race.t+=H;
         if(race.next<track.cps.length&&car.idx>=track.cps[race.next])checkpoint();
