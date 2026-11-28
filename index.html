@@ -234,6 +234,21 @@ function makeTrack(code){
       if(minGap(curve.getSpacedPoints(600))>32)break;
     }
   } else curve=new THREE.CatmullRomCurve3(ctrl,false,'centripetal');
+  const base=curve;
+  // no corner tighter than a 14 m radius: tighter than that, the inside edge of the road (6.5 m out, its bank 11 m out) folds back over
+  // itself and the surface glitches. Smooth only those corners, a little at a time, until every one is wide enough
+  { const P=curve.getSpacedPoints(Math.floor(curve.getLength()/STEP)), m=P.length-(loop?1:0), at=i=>P[loop?((i%m)+m)%m:clamp(i,0,m-1)];
+    const rad=i=>{const a=at(i-3),b=at(i),c=at(i+3),ab=Math.hypot(a.x-b.x,a.z-b.z),bc=Math.hypot(b.x-c.x,b.z-c.z),ca=Math.hypot(c.x-a.x,c.z-a.z);
+      return ab*bc*ca/(2*Math.abs((b.x-a.x)*(c.z-a.z)-(b.z-a.z)*(c.x-a.x))+1e-9)};
+    for(let it=0;it<600;it++){
+      const mark=new Uint8Array(m); let bad=false;
+      for(let i=0;i<m;i++)if(rad(i)<14){bad=true;for(let o=-8;o<=8;o++){const k=loop?((i+o)%m+m)%m:i+o;if(k>1&&k<m-2||loop&&k>=0&&k<m)mark[k]=1}}
+      if(!bad)break;
+      const Q=P.map(p=>p.clone());
+      for(let i=0;i<m;i++)if(mark[i]){const a=loop?Q[(i-1+m)%m]:Q[i-1],c=loop?Q[(i+1)%m]:Q[i+1];P[i].set((2*Q[i].x+a.x+c.x)/4,0,(2*Q[i].z+a.z+c.z)/4)}
+    }
+    curve=new THREE.CatmullRomCurve3(P.slice(0,m),loop,'centripetal');
+  }
   curve.arcLengthDivisions=3000;   // fine length table, so the samples really are evenly spaced (the default 200 left them uneven)
   const n=Math.floor(curve.getLength()/STEP);
   if(n<80)return null;                                    // too short to race
@@ -246,7 +261,7 @@ function makeTrack(code){
   for(let i=0;i<N;i++){
     const s=i*STEP; px[i]=pts[i].x; pz[i]=pts[i].z;
     py[i]=5*wave(s,597,ph[0])+2.4*wave(s,239,ph[1])+0.8*wave(s,88,ph[2]);
-    if(custom){const seg=Math.min(ctrl.length-2,Math.floor(curve.getUtoTmapping(i/n)*(ctrl.length-1)));cur=SURF_KEYS[custom.p[seg][2]]}
+    if(custom){const seg=Math.min(ctrl.length-2,Math.floor(base.getUtoTmapping(i/n)*(ctrl.length-1)));cur=SURF_KEYS[custom.p[seg][2]]}
     else if(i%140===0&&i>0)cur=loop&&i>n-140?biome.surfs[0]:biome.surfs[Math.floor(rnd()*biome.surfs.length)];   // a loop ends on the surface it started on, so there is no seam at the line
     surf.push(cur);
   }
