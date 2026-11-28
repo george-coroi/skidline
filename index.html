@@ -553,15 +553,7 @@ function buildStage(tr){
   }
   trees.forEach(t=>solid(t.x,t.z,(t.kind&&!biome.blob?0.3:0.55)*t.s));
 
-  // puddles on gravel, away from jumps; driving through one sprays water, slows you a little and muddies the car
-  puddles=[];
-  for(let i=tr.start+30;i<tr.finish-10;i+=8+Math.floor(r()*30)){
-    if(surf[i]!=='gravel'||r()<0.55||tr.features.some(f=>Math.abs(f.i-i)<20))continue;
-    const off=(r()-0.5)*(W*2-3.5);
-    puddles.push({i,x:px[i]+tz[i]*off,z:pz[i]-tx[i]*off,y:py[i]+0.075,r:1.6+r()*0.8,ry:Math.atan2(tx[i],tz[i])});
-  }
-  instanced(new THREE.CircleGeometry(1,12).rotateX(-Math.PI/2),new THREE.MeshStandardMaterial({color:0x4a5960,roughness:0.03,metalness:0,transparent:true,opacity:0.82,polygonOffset:true,polygonOffsetFactor:-2}),
-    puddles.map(p=>({x:p.x,y:p.y,z:p.z,s:1,sx:p.r*0.8,sz:p.r*1.4,ry:p.ry})),false);
+  puddles=[];   // puddles removed: their flat water discs cut into the car and the crowd when seen at an angle
 
   // warning boards 60 m before each jump or drop
   for(const f of tr.features){const k=Math.max(2,f.i-30);for(const s of[-1,1]){
