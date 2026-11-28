@@ -449,6 +449,12 @@ function buildStage(tr){
   const tg=new THREE.BufferGeometry(); tg.setAttribute('position',new THREE.BufferAttribute(tp,3)); tg.setAttribute('color',new THREE.BufferAttribute(tc,3));
   tg.setAttribute('uv',new THREE.BufferAttribute(tu,2)); tg.setIndex(ti); tg.computeVertexNormals();
   const terrain=new THREE.Mesh(tg,new THREE.MeshStandardMaterial({vertexColors:true,map:grassTex,roughness:0.95})); terrain.receiveShadow=true; stage.add(terrain);
+  // height of the drawn ground at (x,z), from the same two triangles per cell the mesh uses. Scenery must use this, not the road
+  // sample it was placed from: where the road passes close to another part of itself (the end of a loop, hairpins) the ground
+  // follows the nearer road, and the two heights differ, which left trees and rocks floating or sunk
+  const terrainY=(x,z)=>{const gx=clamp((x-x0)/cell,0,nx-1e-6), gz=clamp((z-z0)/cell,0,nz-1e-6), i=Math.floor(gx), j=Math.floor(gz), fx=gx-i, fz=gz-j;
+    const h00=hs[j*NX+i], h10=hs[j*NX+i+1], h01=hs[(j+1)*NX+i], h11=hs[(j+1)*NX+i+1];
+    return fx+fz<=1?h00+fx*(h10-h00)+fz*(h01-h00):h11+(1-fx)*(h01-h11)+(1-fz)*(h10-h11)};
 
   // trees and rocks beside the road (solid: they go into the obstacle grid)
   const zones=[{x:px[tr.start],z:pz[tr.start],r:24}];   // crowd areas and the start (menu showroom), kept clear of trees
@@ -463,7 +469,7 @@ function buildStage(tr){
       const i=Math.floor(r()*n), side=r()<0.5?-1:1, off=minOff+Math.pow(r(),1.6)*(maxOff-minOff);
       const x=px[i]+tz[i]*off*side, z=pz[i]-tx[i]*off*side;
       if(near(x,z,i))continue;
-      out.push(make(x,heightAt(x,z,py[i],off),z));
+      out.push(make(x,terrainY(x,z),z));
     }
     return out;
   };
@@ -480,13 +486,13 @@ function buildStage(tr){
     const at=(k,off)=>[px[k]+tz[k]*off*s,pz[k]-tx[k]*off*s];
     let last=null;
     for(let k=Math.max(1,c-9);k<=Math.min(n-1,c+9);k+=2){
-      const [x,z]=at(k,W+5), y=heightAt(x,z,py[k],W+5); fencePosts.push({x,y,z,s:1,ry:0}); solid(x,z,0.45);
+      const [x,z]=at(k,W+5), y=terrainY(x,z); fencePosts.push({x,y,z,s:1,ry:0}); solid(x,z,0.45);
       if(last){const dx=x-last[0],dz=z-last[2];for(const h of[0.55,1.0])rails.push({x:(x+last[0])/2,y:(y+last[1])/2+h,z:(z+last[2])/2,s:1,sz:Math.hypot(dx,dz),ry:Math.atan2(dx,dz)})}
       last=[x,y,z];
     }
     const [cx,cz]=at(c,W+9); zones.push({x:cx,z:cz,r:16});
     for(let q=0;q<10+Math.floor(r()*8);q++){
-      const k=clamp(c+Math.round((r()-0.5)*18),1,n-1), off=W+6.4+r()*5, [x,z]=at(k,off), y=heightAt(x,z,py[k],off);
+      const k=clamp(c+Math.round((r()-0.5)*18),1,n-1), off=W+6.4+r()*5, [x,z]=at(k,off), y=terrainY(x,z);
       const ry=Math.atan2(px[k]-x,pz[k]-z), sc=0.9+r()*0.25;
       bodies.push({x,y,z,s:sc,ry,ph:r()*6.3,c:new THREE.Color(JACKETS[Math.floor(r()*JACKETS.length)]).offsetHSL(0,(r()-0.5)*0.1,(r()-0.5)*0.08)});
       heads.push({x,y,z,s:sc,ry,ph:bodies[bodies.length-1].ph,c:new THREE.Color().setHSL(0.07,0.35+r()*0.2,0.3+r()*0.35)});
@@ -508,7 +514,7 @@ function buildStage(tr){
     const side=r()<0.5?-1:1, off=W+16+r()*40, cx=px[i]+tz[i]*off*side, cz=pz[i]-tx[i]*off*side, R=6+r()*12;
     for(let q=0,m=10+Math.floor(r()*18);q<m;q++){
       const a=r()*6.3, d=Math.sqrt(r())*R, x=cx+Math.cos(a)*d, z=cz+Math.sin(a)*d, s=0.6+r()*0.75;
-      if(!near(x,z,i))trees.push({x,y:heightAt(x,z,py[i],Math.hypot(x-px[i],z-pz[i])),z,s,sy:s*(0.8+r()*0.5),ry:r()*6.3,kind:r()<0.3?1:0,c:null});
+      if(!near(x,z,i))trees.push({x,y:terrainY(x,z),z,s,sy:s*(0.8+r()*0.5),ry:r()*6.3,kind:r()<0.3?1:0,c:null});
     }
   }
   const kindA=trees.filter(t=>!t.kind), kindB=trees.filter(t=>t.kind);
@@ -582,20 +588,20 @@ function buildStage(tr){
     if(Math.abs(b)<0.22||Math.abs(b)<Math.abs(tr.bendAt(i-1))||Math.abs(b)<Math.abs(tr.bendAt(i+1))||i-lastB<40||crowded.some(q=>Math.abs(q.i-i)<30))continue;
     lastB=i; const s=Math.sign(b);
     for(let k=i-6;k<=i+6;k++){const off=W+2.7,x=px[k]+tz[k]*off*s,z=pz[k]-tx[k]*off*s;
-      bales.push({x,y:heightAt(x,z,py[k],off)+0.2,z,s:1,ry:Math.atan2(tx[k],tz[k])+(r()-0.5)*0.12,c:new THREE.Color(0xd6bd72).offsetHSL((r()-0.5)*0.02,0,(r()-0.5)*0.08)}); solid(x,z,0.6)}
+      bales.push({x,y:terrainY(x,z)+0.2,z,s:1,ry:Math.atan2(tx[k],tz[k])+(r()-0.5)*0.12,c:new THREE.Color(0xd6bd72).offsetHSL((r()-0.5)*0.02,0,(r()-0.5)*0.08)}); solid(x,z,0.6)}
   }
   instanced(organic(new RoundedBoxGeometry(0.55,0.42,1.15,2,0.07),0.03,31),mat(0xffffff),bales);
   // start area: event gazebos and a row of flags, so the stage opens like an event rather than a test scene
   const at=(k,off,s)=>[px[k]+tz[k]*off*s,pz[k]-tx[k]*off*s], flagC=[0xff7a1a,0x1c1e22,0xf2eee6].map(c=>new THREE.Color(c));
   for(const [k,s,col] of[[tr.start-2,-1,0x1c1e22],[tr.start+4,-1,0xf2eee6],[tr.start+1,1,0x1c1e22]]){
-    const [x,z]=at(k,W+5.5,s), g=new THREE.Group(); g.position.set(x,heightAt(x,z,py[k],W+5.5),z); g.rotation.y=Math.atan2(tx[k],tz[k]);
+    const [x,z]=at(k,W+5.5,s), g=new THREE.Group(); g.position.set(x,terrainY(x,z),z); g.rotation.y=Math.atan2(tx[k],tz[k]);
     const parts=[[new THREE.ConeGeometry(2.25,0.75,4,1).rotateY(Math.PI/4).translate(0,2.75,0),mat(col)],[new THREE.CylinderGeometry(2.25,2.25,0.28,4,1,true).rotateY(Math.PI/4).translate(0,2.24,0),new THREE.MeshStandardMaterial({color:0xff7a1a,roughness:0.8,side:THREE.DoubleSide})]];
     for(const lx of[-1.55,1.55])for(const lz of[-1.55,1.55])parts.push([new THREE.CylinderGeometry(0.035,0.035,2.4,6).translate(lx,1.2,lz),mat(0x9aa0a6)]);
     for(const [geo,m] of parts){const o=new THREE.Mesh(geo,m);o.castShadow=o.receiveShadow=true;g.add(o)}
     stage.add(g); solid(x,z,2);
   }
   const poles=[],flags=[]; let fj=0;
-  for(let k=Math.max(1,tr.start-4);k<=tr.start+12;k+=4)for(const s of[-1,1]){const [x,z]=at(k,W+3.4,s),y=heightAt(x,z,py[k],W+3.4);
+  for(let k=Math.max(1,tr.start-4);k<=tr.start+12;k+=4)for(const s of[-1,1]){const [x,z]=at(k,W+3.4,s),y=terrainY(x,z);
     poles.push({x,y,z,s:1,ry:0}); flags.push({x,y,z,s:1,ry:Math.atan2(tx[k],tz[k])+Math.PI/2,c:flagC[fj++%3]}); solid(x,z,0.15)}
   instanced(new THREE.CylinderGeometry(0.03,0.03,3.2,6).translate(0,1.6,0),mat(0xd9d6cf),poles);
   instanced(new THREE.PlaneGeometry(0.9,0.6,6,1).translate(0.47,2.85,0),flagMat,flags,false);
@@ -609,7 +615,7 @@ function buildStage(tr){
     for(const k of[i-5,i,i+5]){const off=W+4.2,x=px[k]+tz[k]*off*s,z=pz[k]-tx[k]*off*s,g=new THREE.Group();
       const board=new THREE.Mesh(new THREE.PlaneGeometry(1.5,0.75),mt); board.position.y=1.55; board.castShadow=true; g.add(board);
       for(const lx of[-0.55,0.55]){const p=new THREE.Mesh(new THREE.BoxGeometry(0.07,1.4,0.07).translate(lx,0.7,-0.03),mat(0x5a5a5a));g.add(p)}
-      g.position.set(x,heightAt(x,z,py[k],off)-0.1,z); g.rotation.y=Math.atan2(-tx[i-8],-tz[i-8]); stage.add(g); solid(x,z,0.4)}
+      g.position.set(x,terrainY(x,z)-0.1,z); g.rotation.y=Math.atan2(-tx[i-8],-tz[i-8]); stage.add(g); solid(x,z,0.4)}
   }
   // chequered finish line painted across the road, following its crown so it sits flat on the surface
   { const f=tr.finish, cv=document.createElement('canvas'); cv.width=cv.height=64; const g=cv.getContext('2d');
