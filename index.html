@@ -937,6 +937,28 @@ function updateSkids(dt){
 }
 
 // ---------- engine sound ----------
+// engine as an audio worklet (code that runs inside the browser's audio thread, sample by sample): each of the five cylinders fires
+// its own pressure pulse every two turns of the crank, a little stronger or weaker each time, and the pulses ring through a simulated
+// exhaust pipe and silencer (delay lines that echo back into themselves). No two cycles are identical, so it doesn't sound synthetic
+const ENGINE_WORKLET=`class Engine extends AudioWorkletProcessor{
+  static get parameterDescriptors(){return[{name:'rpm',defaultValue:900,minValue:300,maxValue:9000},{name:'load',defaultValue:0,minValue:0,maxValue:1}]}
+  constructor(){super();this.th=0;this.amp=[1,0.88,1.07,0.93,1.03];this.jit=[1,1,1,1,1];this.last=[0,0,0,0,0];this.seed=12345;
+    this.L1=Math.round(sampleRate*0.0093);this.L2=Math.round(sampleRate*0.0021);this.d1=new Float32Array(2048);this.d2=new Float32Array(512);this.i1=0;this.i2=0;
+    this.lp1=0;this.lp2=0;this.hp=0;this.hx=0;this.mf=0}
+  rnd(){this.seed=(this.seed*16807)%2147483647;return this.seed/1073741823.5-1}
+  process(_,outs,P){const o=outs[0][0],R=P.rpm,Ld=P.load;
+    for(let k=0;k<o.length;k++){const rpm=R.length>1?R[k]:R[0],load=Ld.length>1?Ld[k]:Ld[0],w=rpm/60*2*Math.PI;
+      this.th+=w/sampleRate;if(this.th>=4*Math.PI)this.th-=4*Math.PI;
+      let x=0;
+      for(let c=0;c<5;c++){let a=this.th-c*0.8*Math.PI;if(a<0)a+=4*Math.PI;
+        if(a<this.last[c])this.jit[c]=1+this.rnd()*0.15;this.last[c]=a;
+        const t=a/w;if(t<0.02){const e=Math.exp(-t/0.0032);x+=e*this.amp[c]*this.jit[c]*(0.55+0.45*load)*(1+this.rnd()*(0.25+0.3*load))}}
+      const r1=this.d1[(this.i1-this.L1+2048)%2048];this.lp1+=0.4*(r1-this.lp1);const y1=x-0.6*this.lp1;this.d1[this.i1]=y1;this.i1=(this.i1+1)%2048;
+      const r2=this.d2[(this.i2-this.L2+512)%512];this.lp2+=0.55*(r2-this.lp2);const y2=y1+0.4*this.lp2;this.d2[this.i2]=y2;this.i2=(this.i2+1)%512;
+      this.mf+=(0.25+0.35*load)*(y2-this.mf);
+      const h=this.mf-this.hx+0.996*this.hp;this.hx=this.mf;this.hp=h;o[k]=h*1.3}
+    return true}}
+registerProcessor('engine',Engine)`;
 let audio=null, muted=store.get('muted')==='1';
 function ensureAudio(){
   if(audio){audio.ctx.resume();return}
@@ -961,6 +983,9 @@ function ensureAudio(){
     ns.connect(nf); nf.connect(ng); ng.connect(out); ns.start();
     exN.buffer=noise; exN.loop=true; exN.connect(exF); exN.start();
     audio={ctx,out,eng,pulse,f,gain,nf,ng,noise};
+    // swap in the worklet engine once it loads; the simpler engine above stays as the fallback if it can't
+    ctx.audioWorklet?.addModule(URL.createObjectURL(new Blob([ENGINE_WORKLET],{type:'text/javascript'}))).then(()=>{
+      const w=new AudioWorkletNode(ctx,'engine',{outputChannelCount:[1]}); w.connect(shaper); eng.disconnect(); exG.disconnect(); audio.wk=w}).catch(()=>{});
   }catch{}
 }
 function beep(hz,len=0.15){ if(!audio||muted)return; const t=audio.ctx.currentTime,o=audio.ctx.createOscillator(),g=audio.ctx.createGain(); o.type='square'; o.frequency.value=hz; g.gain.setValueAtTime(0.06,t); g.gain.exponentialRampToValueAtTime(0.0001,t+len); o.connect(g); g.connect(audio.out); o.start(t); o.stop(t+len) }
@@ -973,6 +998,7 @@ function updateAudio(){
   const frac=clamp((s-GEARS[g-1])/(GEARS[g]-GEARS[g-1]),0,1), t=audio.ctx.currentTime;
   // revs: idle at 900, first gear pulls from low down, later gears drop to about 3000 after each change; the note is one engine cycle (rpm/120)
   const rpm=s<1&&car.throttle<0.1?900:(g===1?1100+frac*5900:3000+frac*4000)+car.throttle*250;
+  if(audio.wk){const P=audio.wk.parameters;P.get('rpm').setTargetAtTime(rpm,t,0.05);P.get('load').setTargetAtTime(car.throttle,t,0.05)}
   audio.eng.frequency.setTargetAtTime(rpm/120,t,0.05); audio.pulse.frequency.setTargetAtTime(rpm/24,t,0.05);
   audio.f.frequency.setTargetAtTime(300+car.throttle*1900+rpm*0.12,t,0.06);   // muffled off the throttle, opens up under load
   const on=(state==='race'||state==='count')&&!muted;
