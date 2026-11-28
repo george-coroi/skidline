@@ -400,7 +400,9 @@ function buildStage(tr){
 
   // road: one smooth strip with shared vertices; colours across give verges, worn edges, two darker wheel ruts and a lighter crown
   // the outer edge is grass-coloured and slopes under the terrain, so gravel fades into grass through a loose verge instead of ending in a hard line
-  const across=[-W-2.4,-W-0.9,-W+0.3,-2.3,-1.0,0,1.0,2.3,W-0.3,W+0.9,W+2.4], lift=[-0.6,-0.15,0.05,0.07,0.06,0.1,0.06,0.07,0.05,-0.15,-0.6], shadeA=[0,-1,0.86,1,0.8,1.06,0.8,1,0.86,-1,0];
+  // the outermost points form a grass bank sloping down to 3.2 m below the road: where the ground drops away (another part of the road runs close by,
+  // lower down) you see a bank instead of the road edge hanging in the air; elsewhere it stays buried under the ground
+  const across=[-W-4.4,-W-2.4,-W-0.9,-W+0.3,-2.3,-1.0,0,1.0,2.3,W-0.3,W+0.9,W+2.4,W+4.4], lift=[-3.2,-0.6,-0.15,0.05,0.07,0.06,0.1,0.06,0.07,0.05,-0.15,-0.6,-3.2], shadeA=[0,0,-1,0.86,1,0.8,1.06,0.8,1,0.86,-1,0,0];
   // scenery only: the road carries straight on for 180 m past both ends (e*), then fades into the grass and sinks under it,
   // so the stage never starts or stops at a cut edge
   const EX=tr.loop?0:90, M=n+1+EX*2, ex=new Float32Array(M), ey=new Float32Array(M), ez=new Float32Array(M), etx=new Float32Array(M), etz=new Float32Array(M);
