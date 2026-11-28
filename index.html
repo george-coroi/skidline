@@ -455,6 +455,8 @@ function buildStage(tr){
   const terrainY=(x,z)=>{const gx=clamp((x-x0)/cell,0,nx-1e-6), gz=clamp((z-z0)/cell,0,nz-1e-6), i=Math.floor(gx), j=Math.floor(gz), fx=gx-i, fz=gz-j;
     const h00=hs[j*NX+i], h10=hs[j*NX+i+1], h01=hs[(j+1)*NX+i], h11=hs[(j+1)*NX+i+1];
     return fx+fz<=1?h00+fx*(h10-h00)+fz*(h01-h00):h11+(1-fx)*(h01-h11)+(1-fz)*(h10-h11)};
+  // lowest ground under a footprint of radius R: on a slope an object set at its centre height leaves its downhill side in the air
+  const groundY=(x,z,R)=>{let y=terrainY(x,z);for(let a=0;a<8;a++)y=Math.min(y,terrainY(x+R*Math.cos(a*0.785),z+R*Math.sin(a*0.785)));return y};
 
   // trees and rocks beside the road (solid: they go into the obstacle grid)
   const zones=[{x:px[tr.start],z:pz[tr.start],r:24}];   // crowd areas and the start (menu showroom), kept clear of trees
@@ -469,7 +471,7 @@ function buildStage(tr){
       const i=Math.floor(r()*n), side=r()<0.5?-1:1, off=minOff+Math.pow(r(),1.6)*(maxOff-minOff);
       const x=px[i]+tz[i]*off*side, z=pz[i]-tx[i]*off*side;
       if(near(x,z,i))continue;
-      out.push(make(x,terrainY(x,z),z));
+      out.push(make(x,groundY(x,z,0.8),z));
     }
     return out;
   };
@@ -492,7 +494,7 @@ function buildStage(tr){
     }
     const [cx,cz]=at(c,W+9); zones.push({x:cx,z:cz,r:16});
     for(let q=0;q<10+Math.floor(r()*8);q++){
-      const k=clamp(c+Math.round((r()-0.5)*18),1,n-1), off=W+6.4+r()*5, [x,z]=at(k,off), y=terrainY(x,z);
+      const k=clamp(c+Math.round((r()-0.5)*18),1,n-1), off=W+6.4+r()*5, [x,z]=at(k,off), y=groundY(x,z,0.6);
       const ry=Math.atan2(px[k]-x,pz[k]-z), sc=0.9+r()*0.25;
       bodies.push({x,y,z,s:sc,ry,ph:r()*6.3,c:new THREE.Color(JACKETS[Math.floor(r()*JACKETS.length)]).offsetHSL(0,(r()-0.5)*0.1,(r()-0.5)*0.08)});
       heads.push({x,y,z,s:sc,ry,ph:bodies[bodies.length-1].ph,c:new THREE.Color().setHSL(0.07,0.35+r()*0.2,0.3+r()*0.35)});
@@ -514,7 +516,7 @@ function buildStage(tr){
     const side=r()<0.5?-1:1, off=W+16+r()*40, cx=px[i]+tz[i]*off*side, cz=pz[i]-tx[i]*off*side, R=6+r()*12;
     for(let q=0,m=10+Math.floor(r()*18);q<m;q++){
       const a=r()*6.3, d=Math.sqrt(r())*R, x=cx+Math.cos(a)*d, z=cz+Math.sin(a)*d, s=0.6+r()*0.75;
-      if(!near(x,z,i))trees.push({x,y:terrainY(x,z),z,s,sy:s*(0.8+r()*0.5),ry:r()*6.3,kind:r()<0.3?1:0,c:null});
+      if(!near(x,z,i))trees.push({x,y:groundY(x,z,0.8),z,s,sy:s*(0.8+r()*0.5),ry:r()*6.3,kind:r()<0.3?1:0,c:null});
     }
   }
   const kindA=trees.filter(t=>!t.kind), kindB=trees.filter(t=>t.kind);
@@ -554,7 +556,7 @@ function buildStage(tr){
     const tufts=place(3600,W+1.2,26,(x,y,z)=>({x,y:y+0.1,z,s:0.6+r()*0.9,ry:r()*6.3,c:groundAt(x,z).multiplyScalar(1.05+r()*0.3).offsetHSL(0.012,0.05,0)}));
     instanced(tuft,windy(mat(0xffffff),0.12),tufts,false);
     // low shrubs between the verge and the tree line, tinted from the ground and the trees
-    const treeC=new THREE.Color(biome.tree), bushes=place(260,W+7,70,(x,y,z)=>{const s=0.55+r()*0.8;return{x,y:y-0.15,z,s,sy:s*(0.6+r()*0.2),ry:r()*6.3,c:groundAt(x,z).lerp(treeC,0.55).multiplyScalar(1.05+r()*0.3)}});
+    const treeC=new THREE.Color(biome.tree), bushes=place(260,W+7,70,(x,y,z)=>{const s=0.55+r()*0.8;return{x,y:groundY(x,z,0.9*s)-0.15,z,s,sy:s*(0.6+r()*0.2),ry:r()*6.3,c:groundAt(x,z).lerp(treeC,0.55).multiplyScalar(1.05+r()*0.3)}});
     instanced(shadeByHeight(organic(new THREE.IcosahedronGeometry(1.1,2),0.16,21),-0.6,0.9,0.55),leaf(0.02),bushes);
   }
   trees.forEach(t=>solid(t.x,t.z,(t.kind&&!biome.blob?0.3:0.55)*t.s));
@@ -568,7 +570,7 @@ function buildStage(tr){
     g.position.set(px[k]+tz[k]*(W+2.2)*s,py[k]-0.55,pz[k]-tx[k]*(W+2.2)*s);   // the verge is lower here, so the post starts below road level g.rotation.y=Math.atan2(tx[k],tz[k])+Math.PI; stage.add(g);
   }}
   // faceted, part-buried stones with their own shade each, instead of smooth grey blobs
-  const stoneC=new THREE.Color(biome.blob?0xa2633a:0x8f8c86), rocks=place(280,W+2.5,40,(x,y,z)=>{const s=0.4+r()*1.8;return{x,y:y-0.18*s,z,s,sy:s*(0.55+r()*0.35),ry:r()*6.3,c:stoneC.clone().offsetHSL((r()-0.5)*0.03,(r()-0.5)*0.05,(r()-0.5)*0.12)}});
+  const stoneC=new THREE.Color(biome.blob?0xa2633a:0x8f8c86), rocks=place(280,W+2.5,40,(x,y,z)=>{const s=0.4+r()*1.8;return{x,y:groundY(x,z,0.8*s)-0.18*s,z,s,sy:s*(0.55+r()*0.35),ry:r()*6.3,c:stoneC.clone().offsetHSL((r()-0.5)*0.03,(r()-0.5)*0.05,(r()-0.5)*0.12)}});
   instanced(organic(new THREE.IcosahedronGeometry(1,1),0.28,11),new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.85,flatShading:true}),rocks);
   rocks.forEach(t=>solid(t.x,t.z,0.85*t.s));
   // marker posts every 20 m, red on the outside of bends so you can read the corner from above
@@ -588,7 +590,7 @@ function buildStage(tr){
     if(Math.abs(b)<0.22||Math.abs(b)<Math.abs(tr.bendAt(i-1))||Math.abs(b)<Math.abs(tr.bendAt(i+1))||i-lastB<40||crowded.some(q=>Math.abs(q.i-i)<30))continue;
     lastB=i; const s=Math.sign(b);
     for(let k=i-6;k<=i+6;k++){const off=W+2.7,x=px[k]+tz[k]*off*s,z=pz[k]-tx[k]*off*s;
-      bales.push({x,y:terrainY(x,z)+0.2,z,s:1,ry:Math.atan2(tx[k],tz[k])+(r()-0.5)*0.12,c:new THREE.Color(0xd6bd72).offsetHSL((r()-0.5)*0.02,0,(r()-0.5)*0.08)}); solid(x,z,0.6)}
+      bales.push({x,y:groundY(x,z,1)+0.2,z,s:1,ry:Math.atan2(tx[k],tz[k])+(r()-0.5)*0.12,c:new THREE.Color(0xd6bd72).offsetHSL((r()-0.5)*0.02,0,(r()-0.5)*0.08)}); solid(x,z,0.6)}
   }
   instanced(organic(new RoundedBoxGeometry(0.55,0.42,1.15,2,0.07),0.03,31),mat(0xffffff),bales);
   // start area: event gazebos and a row of flags, so the stage opens like an event rather than a test scene
@@ -1264,7 +1266,7 @@ function frame(now){
   composer.render();
 }
 renderer.setAnimationLoop(frame);
-window.__skid={get track(){return track},placeCar,setQuality,car,cam:camera,makeTrack,keys,get race(){return race},get state(){return state},startStage,encodeCustom,ed,openEditor,drawEditor};   // handle for automated tests
+window.__skid={get track(){return track},get scene(){return scene},placeCar,setQuality,car,cam:camera,makeTrack,keys,get race(){return race},get state(){return state},startStage,encodeCustom,ed,openEditor,drawEditor};   // handle for automated tests
 </script>
 </body>
 </html>
