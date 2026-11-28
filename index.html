@@ -708,74 +708,69 @@ function numberTexture(plate){   // plate: the white door panel; without it, jus
   const black=new THREE.MeshStandardMaterial({color:0x17181b,roughness:0.6}), white=new THREE.MeshPhysicalMaterial({color:0xf2eee6,roughness:0.3,clearcoat:1,clearcoatRoughness:0.08});
   const glass=new THREE.MeshPhysicalMaterial({color:0x0d1318,roughness:0.04,metalness:0.2,clearcoat:1,clearcoatRoughness:0.02});
   const chrome=new THREE.MeshStandardMaterial({color:0xc4c8cc,metalness:1,roughness:0.22}), lamp=new THREE.MeshBasicMaterial({color:0xfff4d6});
-  // 70s/80s rally coupé, about 4.3 m long and 1.8 m wide (2.2 m over the arches): wedge nose, raked screen, fastback roof, swollen arches
-  add(extrudeShape(s=>{s.moveTo(-2.13,0.345);s.lineTo(2.13,0.345);s.lineTo(2.18,0.55);s.lineTo(2.14,0.78);s.lineTo(0.55,0.92);
-    s.lineTo(-1.72,0.95);s.lineTo(-2.1,0.96);s.lineTo(-2.15,0.82);s.lineTo(-2.15,0.4)},1.8,0.045,3),paint);
-  // glasshouse in body colour, with straight lines so the glass and roof panels lie flat on them
-  const cab=[[0.55,0.92],[-0.25,1.37],[-0.98,1.38],[-1.72,0.98],[-1.72,0.93]];
-  add(extrudeShape(s=>{s.moveTo(...cab[0]);cab.slice(1).forEach(p=>s.lineTo(...p))},1.44,0.04,3),paint);
-  // a thin panel lying on the outline segment a→b (outward is to the left of travel), lifted clear of the bevel
-  const panel=(a,b,w,m,len,off,h=0.012)=>{const dz=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dz,dy);
-    const o=add(rbox(w,h,l*len,Math.min(0.006,h/2-0.001)),m,0,(a[1]+b[1])/2-dz/l*off,(a[0]+b[0])/2+dy/l*off);o.rotation.x=Math.atan2(-dy,dz);return o};
-  panel(cab[0],cab[1],1.3,glass,0.9,0.046);                           // windscreen
-  panel(cab[1],cab[2],1.34,white,0.94,0.046);                         // white roof: a strong shape from the high camera
-  panel(cab[2],cab[3],1.26,glass,0.88,0.046);                         // rear window
-  // louvres over the rear window, the era's mid-engine signature
-  const lerp2=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
-  for(let k=0;k<7;k++){const t=0.1+k*0.13;panel(lerp2(cab[2],cab[3],t-0.025),lerp2(cab[2],cab[3],t+0.025),1.22,black,1,0.09,0.03)}
-  panel([1.05,0.876],[0.62,0.914],0.9,black,0.9,0.051);               // bonnet vents
-  const roofNum=new THREE.Mesh(new THREE.PlaneGeometry(0.74,0.74),new THREE.MeshStandardMaterial({map:numberTexture(false),transparent:true,roughness:0.4}));
-  roofNum.rotation.set(-Math.PI/2,0,Math.PI); roofNum.position.set(0,1.433,-0.62); body.add(roofNum);   // reads upright from behind
   const doorMat=new THREE.MeshStandardMaterial({map:numberTexture(true),transparent:true,roughness:0.4});
-  const sideWin=extrudeShape(s=>{s.moveTo(0.38,0.99);s.lineTo(-0.24,1.33);s.lineTo(-0.95,1.34);s.lineTo(-1.55,1.02);s.lineTo(-1.55,0.99)},0.012,0.004,1);
-  // swollen arches: a band swept round the wheel that rises smoothly out of the body side and is fullest at the lip,
-  // wider low down and slim over the top (an eyebrow), with its top kept under the bonnet/deck line
-  const archGeo=(s,cz,ylim)=>{const R0=0.47,H=0.15,N=28,pos=[],idx=[],sm=u=>u*u*(3-2*u);
-    const rows=[[-0.02,-0.08],[0,0.85],[0.03,1]]; for(let k=1;k<=6;k++)rows.push([null,k/6]);
-    for(let i=0;i<=N;i++){const th=-0.12+(Math.PI+0.24)*i/N, R1=R0+0.07+0.25*Math.pow(Math.max(0,1-Math.sin(th)),0.8), end=0.3+0.7*sm(Math.min(1,Math.min(th+0.12,Math.PI+0.12-th)/0.45));
-      for(const [dr,v] of rows){const r=dr===null?R0+0.03+(R1-R0-0.03)*v:R0+dr, x=dr===null?H*(1-sm(v)):v<0?v:H*v;
-        pos.push(s*(0.895+x*end),Math.min(ylim,0.42+Math.sin(th)*r),cz+Math.cos(th)*r)}}
-    const K=rows.length; for(let i=0;i<N;i++)for(let k=0;k<K-1;k++){const a=i*K+k,b=a+K;s>0?idx.push(a,b,a+1,b,b+1,a+1):idx.push(a,a+1,b,b,a+1,b+1)}
-    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();return g};
+  // early-80s box-flared rally coupé, modelled on the Audi Quattro (no badges): about 4.4 m long; body 1.72 m wide, 1.9 m over the flares.
+  // Built in layers that share one side profile language, so the parts read as one car:
+  // a narrower core body with the wheel openings cut in, flat-topped box flares standing proud of it, and a glasshouse whose sides lean in.
+  const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+  // flat-shaded polygon(s) from 3D points; each triangle is turned to face `out`
+  const tri=(P,ids,mat,out)=>{const pos=[];for(let k=0;k<ids.length;k+=3){let a=P[ids[k]],b=P[ids[k+1]],c=P[ids[k+2]];
+      if(new THREE.Vector3().subVectors(b,a).cross(new THREE.Vector3().subVectors(c,a)).dot(out)<0)[b,c]=[c,b];pos.push(a.x,a.y,a.z,b.x,b.y,b.z,c.x,c.y,c.z)}
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.computeVertexNormals();return add(g,mat)};
+  const WR=0.42, WY=0.37;   // wheel-opening radius and wheel-centre height
+  // core body: nose, bonnet, cowl, boot; wheel openings cut into the bottom edge
+  add(extrudeShape(s=>{s.moveTo(-2.12,0.32);s.lineTo(-1.75,0.32);s.absarc(-1.33,WY,WR,Math.PI+0.1,-0.1,true);s.lineTo(0.91,0.32);s.absarc(1.33,WY,WR,Math.PI+0.1,-0.1,true);
+    s.lineTo(2.12,0.32);s.lineTo(2.19,0.5);s.lineTo(2.19,0.76);s.lineTo(2.14,0.82);s.lineTo(0.72,0.885);s.lineTo(-1.7,0.95);s.lineTo(-2.1,0.94);s.lineTo(-2.18,0.88);s.lineTo(-2.18,0.4)},1.72,0.03,2),paint);
+  // box flares: flat tops level with the bonnet edge, upright outer faces, sloped ends meeting the doors
+  const flareF=extrudeShape(s=>{s.moveTo(0.64,0.34);s.lineTo(0.86,0.84);s.lineTo(2.13,0.84);s.lineTo(2.17,0.42);s.lineTo(2.1,0.34);s.lineTo(1.75,0.34);s.absarc(1.33,WY,WR,-0.06,Math.PI+0.06,false)},1.9,0.025,2);
+  const flareR=extrudeShape(s=>{s.moveTo(-0.64,0.34);s.lineTo(-0.88,0.88);s.lineTo(-2.13,0.88);s.lineTo(-2.17,0.42);s.lineTo(-2.1,0.34);s.lineTo(-1.75,0.34);s.absarc(-1.33,WY,WR,Math.PI+0.06,-0.06,true)},1.9,0.025,2);
+  add(flareF,paint); add(flareR,paint);
+  for(const z of[1.33,-1.33])add(new THREE.BoxGeometry(1.5,0.42,0.86),black,0,0.62,z);   // dark wheel wells, so you can't see through the openings
+  // glasshouse: upright screen, flat roof, long sloping rear window; the sides lean in from the window line to the roof
+  const cabP=[[0.72,0.885],[0.0,1.34],[-0.82,1.36],[-1.7,0.95]], w=y=>0.8-(y-0.885)*0.42;
+  const pt=(s,[z,y],e=0)=>V(s*(w(y)+e),y,z);
+  const mats=[glass,white,glass];   // screen, roof (white, carries the number), rear window
+  for(let i=0;i<3;i++){const a=cabP[i],b=cabP[i+1];tri([pt(-1,a),pt(1,a),pt(-1,b),pt(1,b)],[0,1,2,1,3,2],mats[i],V(0,1,0))}
+  const sidePoly=(s,pts,mat,e)=>tri(pts.map(p=>pt(s,p,e)),THREE.ShapeUtils.triangulateShape(pts.map(([z,y])=>new THREE.Vector2(z,y)),[]).flat(),mat,V(s,0,0));
   for(const s of[-1,1]){
-    add(sideWin,glass,s*0.725,0,0);                                              // side windows
-    add(rbox(0.016,0.33,0.08,0.005),paint,s*0.729,1.17,-0.62);                   // B pillar
-    add(archGeo(s,1.33,0.87),paint); add(archGeo(s,-1.33,0.93),paint);          // arches
-    add(rbox(0.06,0.13,1.2,0.025),black,s*0.92,0.4,0);                           // sills between the arches
-    add(rbox(0.012,0.1,2.8,0.004),white,s*0.904,0.75,-0.05);                     // bold side stripe
-    add(rbox(0.012,0.025,2.8,0.004),black,s*0.904,0.675,-0.05);                  // and its pinstripe
-    add(new THREE.BoxGeometry(0.035,0.3,3.4),mudMat,s*0.92,0.55,0);              // mud builds up here
-    const door=new THREE.Mesh(new THREE.PlaneGeometry(0.5,0.5),doorMat); door.position.set(s*0.907,0.56,-0.15); door.rotation.y=s*Math.PI/2; body.add(door);
-    add(rbox(0.42,0.13,0.04,0.015),lamp,s*0.5,0.7,2.2);                          // rectangular headlamps in the grille band
-    add(rbox(0.14,0.13,0.04,0.015),new THREE.MeshBasicMaterial({color:0xffb04a}),s*0.8,0.7,2.2);   // indicators
-    add(rbox(0.14,0.1,0.13,0.03),paint,s*0.86,1.02,0.38);                        // mirrors
-    add(rbox(0.3,0.3,0.03,0.012),black,s*0.99,0.3,-1.96);                        // mud flaps
-    add(rbox(0.3,0.26,0.03,0.012),black,s*0.99,0.28,0.7);
-    for(const x of[0.55,0.76])add(new THREE.CylinderGeometry(0.075,0.075,0.04,18).rotateX(Math.PI/2),brakeMat,s*x,0.8,-2.2);   // round tail lights
-    add(rbox(0.04,0.26,0.05,0.015),black,s*0.55,1.08,-1.93);                     // wing struts
-    add(rbox(0.025,0.2,0.4,0.01),black,s*0.89,1.22,-1.97);                       // wing end plates
+    sidePoly(s,cabP,glass,0);                                                                   // side glass
+    sidePoly(s,[[0.72,0.885],[0.0,1.34],[-0.1,1.34],[0.56,0.89]],paint,0.004);                  // A pillar
+    sidePoly(s,[[0.0,1.34],[-0.82,1.36],[-0.85,1.3],[-0.05,1.285]],paint,0.004);                // roof rail
+    sidePoly(s,[[-0.82,1.36],[-1.7,0.95],[-1.28,0.93],[-0.92,1.3]],paint,0.004);                // broad C pillar
+    sidePoly(s,[[-0.4,0.9],[-0.42,1.3],[-0.49,1.3],[-0.47,0.9]],black,0.006);                   // blacked-out B pillar
+    sidePoly(s,[[0.62,0.89],[-1.3,0.93],[-1.3,0.955],[0.6,0.915]],black,0.006);                 // rubber window line
+    add(rbox(0.06,0.12,1.3,0.02),black,s*0.875,0.38,0);                                         // sills between the flares
+    add(new THREE.BoxGeometry(0.03,0.28,1.3),mudMat,s*0.89,0.52,0);                             // mud builds up here
+    const door=new THREE.Mesh(new THREE.PlaneGeometry(0.46,0.46),doorMat); door.position.set(s*0.865,0.62,-0.05); door.rotation.y=s*Math.PI/2; body.add(door);
+    add(rbox(0.1,0.03,0.03,0.01),black,s*0.87,0.82,-0.42);                                       // door handle
+    add(rbox(0.07,0.1,0.15,0.03),black,s*0.84,1.0,0.6);                                          // mirrors
+    for(const x of[0.4,0.64])add(rbox(0.2,0.14,0.03,0.01),lamp,s*x,0.66,2.24);                   // twin rectangular headlamps each side
+    add(rbox(0.13,0.14,0.03,0.01),new THREE.MeshBasicMaterial({color:0xffb04a}),s*0.84,0.66,2.235);   // corner indicators
+    add(rbox(0.3,0.3,0.03,0.012),black,s*0.95,0.28,-1.88);                                       // mud flaps
   }
-  add(rbox(1.66,0.2,0.05,0.02),black,0,0.7,2.17);                                // full-width grille band
-  add(rbox(1.88,0.2,0.26,0.05),black,0,0.42,2.15);                               // deep front air dam
-  add(rbox(1.92,0.03,0.18,0.012),black,0,0.33,2.22);                             // splitter lip
-  // lamp pod on the bonnet nose: four big spot lamps for night stages
-  add(rbox(1.34,0.2,0.16,0.04),black,0,0.9,1.86);
-  for(const x of[-0.48,-0.16,0.16,0.48]){add(new THREE.CylinderGeometry(0.085,0.085,0.05,20).rotateX(Math.PI/2),lamp,x,0.9,1.95);add(new THREE.TorusGeometry(0.085,0.014,6,20),chrome,x,0.9,1.97)}
-  add(rbox(1.7,0.22,0.03,0.015),black,0,0.8,-2.19);                              // black tail panel behind the lamps
-  add(rbox(1.88,0.2,0.24,0.05),black,0,0.42,-2.14);                              // rear bumper
-  { const w=add(rbox(1.8,0.045,0.38,0.018),black,0,1.22,-1.97); w.rotation.x=-0.08; }   // rear wing
-  add(rbox(0.3,0.05,0.2,0.02),black,0,1.45,-0.4);                                // roof vent
+  add(rbox(1.84,0.22,0.03,0.01),black,0,0.66,2.225);                                              // full-width black grille panel
+  for(const y of[0.62,0.7])add(rbox(0.5,0.012,0.02,0.004),chrome,0,y,2.243);                      // grille slats
+  add(rbox(1.94,0.22,0.24,0.06),black,0,0.42,2.17);                                              // deep wraparound front bumper
+  add(rbox(1.84,0.2,0.03,0.01),brakeMat,0,0.73,-2.225);                                           // full-width tail-light band
+  for(const y of[0.7,0.76])add(rbox(1.84,0.008,0.02,0.003),black,0,y,-2.243);                    // its ribs
+  add(rbox(1.94,0.22,0.22,0.06),black,0,0.42,-2.17);                                             // rear bumper
+  add(rbox(1.5,0.04,0.12,0.015),black,0,0.97,-2.0);                                              // rubber boot-lid spoiler
+  // rally kit: four-lamp pod on the bonnet nose for night stages, number on the roof
+  add(rbox(1.3,0.2,0.16,0.04),black,0,0.92,1.86);
+  for(const x of[-0.47,-0.16,0.16,0.47]){add(new THREE.CylinderGeometry(0.085,0.085,0.05,20).rotateX(Math.PI/2),lamp,x,0.92,1.95);add(new THREE.TorusGeometry(0.085,0.014,6,20),chrome,x,0.92,1.97)}
+  const roofNum=new THREE.Mesh(new THREE.PlaneGeometry(0.7,0.7),new THREE.MeshStandardMaterial({map:numberTexture(false),transparent:true,roughness:0.4}));
+  roofNum.rotation.set(-Math.PI/2,0,Math.PI); roofNum.position.set(0,1.365,-0.42); body.add(roofNum);   // reads upright from behind
   add(new THREE.TorusGeometry(0.05,0.013,6,14),new THREE.MeshStandardMaterial({color:0xff7a1a,roughness:0.5}),-0.62,0.32,2.3);   // tow hook
-  add(new THREE.CylinderGeometry(0.055,0.055,0.22,12).rotateX(Math.PI/2),chrome,0.6,0.34,-2.27);   // exhaust
+  add(new THREE.CylinderGeometry(0.055,0.055,0.22,12).rotateX(Math.PI/2),chrome,0.6,0.32,-2.27);   // exhaust
   // wheels: tyre with rounded shoulders; light rims with six spokes in front of a dark dish
   const rubber=new THREE.MeshStandardMaterial({color:0x1b1b1c,roughness:0.92}), rimMat=new THREE.MeshStandardMaterial({color:0xe9e5dc,metalness:0.35,roughness:0.32}), dishMat=new THREE.MeshStandardMaterial({color:0x2a2c30,metalness:0.4,roughness:0.5});
   const tyre=mergeGeometries([new THREE.TorusGeometry(0.31,0.11,10,28).rotateY(Math.PI/2),new THREE.CylinderGeometry(0.41,0.41,0.22,28,1,true).rotateZ(Math.PI/2)]);
   const rimParts=[new THREE.CylinderGeometry(0.055,0.055,0.22,12).rotateZ(Math.PI/2)];
   for(const sx of[-1,1]){rimParts.push(new THREE.TorusGeometry(0.25,0.026,8,28).rotateY(Math.PI/2).translate(sx*0.09,0,0));for(let k=0;k<6;k++)rimParts.push(new THREE.BoxGeometry(0.03,0.05,0.2).translate(0,0,0.13).rotateX(k*Math.PI/3).translate(sx*0.085,0,0))}
   const rim=mergeGeometries(rimParts), dish=new THREE.CylinderGeometry(0.25,0.25,0.15,24).rotateZ(Math.PI/2);
-  for(const [x,z,f] of[[-0.92,1.33,1],[0.92,1.33,1],[-0.92,-1.33,0],[0.92,-1.33,0]]){
-    const pivot=new THREE.Group(); pivot.position.set(x,0.42,z); carRoot.add(pivot);
-    const spin=new THREE.Group(); pivot.add(spin);
+  for(const [x,z,f] of[[-0.84,1.33,1],[0.84,1.33,1],[-0.84,-1.33,0],[0.84,-1.33,0]]){
+    const pivot=new THREE.Group(); pivot.position.set(x,0.37,z); carRoot.add(pivot);
+    const spin=new THREE.Group(); spin.scale.setScalar(0.88); pivot.add(spin);   // 0.37 m radius: the body sits tall over the wheels, as on the real car
     for(const [g,m] of[[tyre,rubber],[rim,rimMat],[dish,dishMat]]){const w=new THREE.Mesh(g,m);w.castShadow=true;spin.add(w)}
     spins.push(spin); if(f)fronts.push(pivot);
   }
@@ -1219,7 +1214,7 @@ function frame(now){
   body.rotation.z=clamp(-car.vr*0.012-car.yawV*Math.abs(car.vf)*0.0025,-0.12,0.12);
   body.rotation.x=clamp(-car.throttle*0.02,-0.05,0.05);
   brakeMat.emissiveIntensity=(car.brake>0&&car.vf>0.5)||car.hand?3:0.2;
-  fronts.forEach(p=>p.rotation.y=car.steer*0.45); spins.forEach(s=>s.rotation.x+=car.vf*dt/0.4);
+  fronts.forEach(p=>p.rotation.y=car.steer*0.45); spins.forEach(s=>s.rotation.x+=car.vf*dt/0.37);
   updateDust(dt); updateSkids(dt); updateAudio();
   placeSun(P.x+Math.sin(P.h)*45,P.y,P.z+Math.cos(P.h)*45);   // shadow box sits ahead of the car, where you look
   // camera: high angled view by default, C switches to a low chase view
