@@ -582,7 +582,8 @@ function buildStage(tr){
   for(const f of tr.features){const k=Math.max(2,f.i-30);for(const s of[-1,1]){
     const g=new THREE.Group(), b=new THREE.Mesh(new THREE.PlaneGeometry(1.8,1.1),new THREE.MeshStandardMaterial({map:signTexture(f.type),side:THREE.DoubleSide}));
     b.position.y=2.05; b.castShadow=true; g.add(b); const p=new THREE.Mesh(new THREE.BoxGeometry(0.12,1.6,0.12).translate(0,0.8,0),mat(0x5a5a5a)); g.add(p);
-    g.position.set(px[k]+tz[k]*(W+2.2)*s,py[k]-0.55,pz[k]-tx[k]*(W+2.2)*s);   // the verge is lower here, so the post starts below road level g.rotation.y=Math.atan2(tx[k],tz[k])+Math.PI; stage.add(g);
+    g.position.set(px[k]+tz[k]*(W+2.2)*s,py[k]-0.55,pz[k]-tx[k]*(W+2.2)*s);   // the verge is lower here, so the post starts below road level
+    g.rotation.y=Math.atan2(tx[k],tz[k])+Math.PI; stage.add(g);
   }}
   // faceted, part-buried stones with their own shade each, instead of smooth grey blobs
   const stoneC=new THREE.Color(biome.blob?0xa2633a:0x8f8c86), rocks=place(280,W+2.5,40,(x,y,z)=>{const s=0.4+r()*1.8;return{x,y:groundY(x,z,0.8*s)-0.18*s,z,s,sy:s*(0.55+r()*0.35),ry:r()*6.3,c:stoneC.clone().offsetHSL((r()-0.5)*0.03,(r()-0.5)*0.05,(r()-0.5)*0.12)}});
