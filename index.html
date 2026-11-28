@@ -942,16 +942,25 @@ function ensureAudio(){
   if(audio){audio.ctx.resume();return}
   try{
     const ctx=new AudioContext(), out=ctx.createDynamicsCompressor(), vol=ctx.createGain(); vol.gain.value=0.38; out.connect(vol); vol.connect(ctx.destination);   // quieter by default
-    // engine: three detuned oscillators -> soft distortion -> filter that opens with the throttle
-    const oscs=[['sawtooth',1,0.5],['square',0.5,0.35],['sawtooth',2.01,0.18]].map(([type,mul,vol])=>{const o=ctx.createOscillator(),g=ctx.createGain();o.type=type;g.gain.value=vol;o.connect(g);o.start();return {o,g,mul}});
+    // engine, modelled on an inline five: one oscillator per engine cycle (two turns of the crank) whose harmonics peak at the five
+    // firing pulses (every 5th), with weaker neighbours from small cylinder-to-cylinder differences. That uneven pulse train is what
+    // makes a real engine warble and growl instead of buzz like a plain synth wave
+    const N=60, re=new Float32Array(N+1), im=new Float32Array(N+1), rr=rngFrom('engine');
+    for(let h=1;h<=N;h++){const m=h%5===0?1:h%5===1||h%5===4?0.35:0.15; im[h]=m*(0.6+0.4*rr())/Math.pow(h/5,0.9); re[h]=im[h]*(rr()-0.5)}
+    const eng=ctx.createOscillator(); eng.setPeriodicWave(ctx.createPeriodicWave(re,im)); eng.start();
+    const lfo=ctx.createOscillator(), lfoG=ctx.createGain(); lfo.frequency.value=5.3; lfoG.gain.value=14; lfo.connect(lfoG); lfoG.connect(eng.detune); lfo.start();   // revs never sit perfectly still
+    // exhaust: rumbling noise pulsed at the firing rate
+    const exN=ctx.createBufferSource(), exF=ctx.createBiquadFilter(), exG=ctx.createGain(), pulse=ctx.createOscillator(), pulseG=ctx.createGain();
+    exF.type='lowpass'; exF.frequency.value=700; exG.gain.value=0; pulse.type='sawtooth'; pulseG.gain.value=0.45; pulse.connect(pulseG); pulseG.connect(exG.gain); pulse.start();
     const shaper=ctx.createWaveShaper(), curve=new Float32Array(256); for(let i=0;i<256;i++){const x=i/128-1;curve[i]=Math.tanh(x*2.5)} shaper.curve=curve;
     const f=ctx.createBiquadFilter(), gain=ctx.createGain(); f.type='lowpass'; gain.gain.value=0;
-    oscs.forEach(s=>s.g.connect(shaper)); shaper.connect(f); f.connect(gain); gain.connect(out);
+    eng.connect(shaper); shaper.connect(f); exF.connect(exG); exG.connect(f); f.connect(gain); gain.connect(out);
     // tyres: looped noise through a band-pass filter, louder the more the car slides
     const noise=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate), d=noise.getChannelData(0); for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
     const ns=ctx.createBufferSource(); ns.buffer=noise; ns.loop=true; const nf=ctx.createBiquadFilter(), ng=ctx.createGain(); nf.type='bandpass'; nf.Q.value=0.8; ng.gain.value=0;
     ns.connect(nf); nf.connect(ng); ng.connect(out); ns.start();
-    audio={ctx,out,oscs,f,gain,nf,ng,noise};
+    exN.buffer=noise; exN.loop=true; exN.connect(exF); exN.start();
+    audio={ctx,out,eng,pulse,f,gain,nf,ng,noise};
   }catch{}
 }
 function beep(hz,len=0.15){ if(!audio||muted)return; const t=audio.ctx.currentTime,o=audio.ctx.createOscillator(),g=audio.ctx.createGain(); o.type='square'; o.frequency.value=hz; g.gain.setValueAtTime(0.06,t); g.gain.exponentialRampToValueAtTime(0.0001,t+len); o.connect(g); g.connect(audio.out); o.start(t); o.stop(t+len) }
@@ -961,9 +970,11 @@ const GEARS=[0,11,20,29,38,47,60];
 function updateAudio(){
   if(!audio)return;
   const s=Math.abs(car.vf); let g=1; while(g<GEARS.length-1&&s>GEARS[g])g++;
-  const frac=clamp((s-GEARS[g-1])/(GEARS[g]-GEARS[g-1]),0,1), hz=48+frac*95+g*5, t=audio.ctx.currentTime;
-  audio.oscs.forEach(o=>o.o.frequency.setTargetAtTime(hz*o.mul,t,0.04));
-  audio.f.frequency.setTargetAtTime(500+car.throttle*1400+frac*400,t,0.06);
+  const frac=clamp((s-GEARS[g-1])/(GEARS[g]-GEARS[g-1]),0,1), t=audio.ctx.currentTime;
+  // revs: idle at 900, first gear pulls from low down, later gears drop to about 3000 after each change; the note is one engine cycle (rpm/120)
+  const rpm=s<1&&car.throttle<0.1?900:(g===1?1100+frac*5900:3000+frac*4000)+car.throttle*250;
+  audio.eng.frequency.setTargetAtTime(rpm/120,t,0.05); audio.pulse.frequency.setTargetAtTime(rpm/24,t,0.05);
+  audio.f.frequency.setTargetAtTime(300+car.throttle*1900+rpm*0.12,t,0.06);   // muffled off the throttle, opens up under load
   const on=(state==='race'||state==='count')&&!muted;
   audio.gain.gain.setTargetAtTime(on?0.05+car.throttle*0.06:0,t,0.08);
   const slip=Math.abs(car.vr)+(car.hand&&s>3?4:0), loose=car.surf!=='tarmac';
@@ -1281,7 +1292,7 @@ function frame(now){
   composer.render();
 }
 renderer.setAnimationLoop(frame);
-window.__skid={get track(){return track},get scene(){return scene},placeCar,setQuality,car,cam:camera,makeTrack,keys,get race(){return race},get state(){return state},startStage,encodeCustom,ed,openEditor,drawEditor};   // handle for automated tests
+window.__skid={get track(){return track},ensureAudio,get audio(){return audio},get scene(){return scene},placeCar,setQuality,car,cam:camera,makeTrack,keys,get race(){return race},get state(){return state},startStage,encodeCustom,ed,openEditor,drawEditor};   // handle for automated tests
 </script>
 </body>
 </html>
