@@ -527,6 +527,9 @@ function buildStage(tr){
     // low shrubs between the verge and the tree line, tinted from the ground and the trees
     const treeC=new THREE.Color(biome.blob?0x9aa77a:biome.tree), bushes=place(260,W+7,70,(x,y,z)=>{const s=0.55+r()*0.8;return{x,y:groundY(x,z,0.9*s)-0.15,z,s,sy:s*(0.6+r()*0.2),ry:r()*6.3,c:groundAt(x,z).lerp(treeC,0.55).multiplyScalar(1.05+r()*0.3)}});
     instanced(sceneryGeo('Bush','soft')??shadeByHeight(organic(new THREE.IcosahedronGeometry(1.1,2),0.16,21),-0.6,0.9,0.55),leaf(0.02),bushes);
+  } else if(scenery){   // Alpine: sparse dry grass poking up through the snow, so the white verge still reads at speed
+    const straw=new THREE.Color(0xa8986a), stalks=place(quality==='high'?1400:900,W+1.5,30,(x,y,z)=>({x,y:y+0.02,z,s:0.4+r()*0.45,ry:r()*6.3,c:straw.clone().multiplyScalar(0.8+r()*0.4)}));
+    instanced(sceneryGeo('Grass','up'),windy(new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.9,side:THREE.DoubleSide}),0.18,0.1),stalks,false);
   }
   trees.forEach(t=>solid(t.x,t.z,(t.kind&&!biome.blob?0.3:0.55)*t.s));
   if(biome.name==='Forest'&&scenery){   // forest floor: ferns round the trees, fallen logs, stumps and wildflowers along the verges (own random stream, so the rest of the layout stays put)
