@@ -208,7 +208,79 @@ def acacia(name, seed):
         d = math.hypot(x, z); w = 0.55 + rnd.random() * 0.35
         blob(lv, x, 4.85 - d * 0.09 + rnd.random() * 0.22, z, w, 0.26 + rnd.random() * 0.1, w * (0.8 + rnd.random() * 0.4), rnd, 7, 4)
     make(name + 'Leaves', lv.v, lv.f, lv.k); make(name + 'Trunk', tr.v, tr.f, tr.k)
-acacia('Acacia', 4)
+# sculpted acacia: Blender's own modelling tools instead of stacked shapes. The trunk is a branching skeleton given thickness by
+# the Skin modifier and smoothed by Subdivision, then grooved with stretched noise for bark. The canopy is a fused metaball
+# volume (flattened ellipsoids round each branch end), roughened with layered noise so it reads as sculpted leaf mass.
+# Both are decimated to a game-friendly size; vertex colours carry top light, dark underside and clump speckle.
+from mathutils import noise
+def baked(o, mods):
+    for typ, props in mods:
+        md = o.modifiers.new(typ, typ)
+        for k, v in props.items(): setattr(md, k, v)
+    dg = bpy.context.evaluated_depsgraph_get(); me = bpy.data.meshes.new_from_object(o.evaluated_get(dg))
+    data = o.data; bpy.data.objects.remove(o)
+    if isinstance(data, bpy.types.Mesh): bpy.data.meshes.remove(data)
+    return me
+
+def finish(name, me, shade):
+    for v in me.vertices: v.co += shade(v, 'move')
+    me.update()
+    ca = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT')
+    for v in me.vertices: k = max(0.0, min(1.0, shade(v, 'col'))); ca.data[v.index].color = (k, k, k * 0.97, 1)
+    me.color_attributes.active_color = ca; me.materials.clear(); me.materials.append(plain)
+    for p in me.polygons: p.use_smooth = True
+    o = bpy.data.objects.new(name, me); col.objects.link(o); return o
+
+def acacia_sculpt(name, seed, leaf_tris=3000, bark_tris=900):
+    rnd = random.Random(seed)
+    # skeleton in Blender axes (z up): root, fork, three leaning limbs, each splitting into two boughs with a short twig each
+    V = [(0, 0, -0.35)]; E = []; R = [0.32]; ends = []
+    def grow(parent, p, r, kink=0.3):   # a crooked limb: a jittered midpoint, then the end; returns the end's index
+        q = V[parent]; m = tuple((q[i] + p[i]) / 2 + (rnd.random() - 0.5) * kink * (0.4 if i == 2 else 1) for i in range(3))
+        V.append(m); E.append((parent, len(V) - 1)); R.append((R[parent] + r) / 2)
+        V.append(p); E.append((len(V) - 2, len(V) - 1)); R.append(r); return len(V) - 1
+    fork = grow(0, (0.08, 0, 1.4), 0.2, 0.15)
+    for k in range(3):
+        a = k / 3 * math.tau + rnd.random() * 0.5; d = 1.0 + rnd.random() * 0.4
+        knee = grow(fork, (math.cos(a) * d, math.sin(a) * d, 2.9 + rnd.random() * 0.4), 0.1)
+        for s in (-0.45, 0.45):
+            b = a + s + (rnd.random() - 0.5) * 0.3; L = 2.1 + rnd.random() * 1.0
+            end = grow(knee, (math.cos(b) * L, math.sin(b) * L, 4.35 + rnd.random() * 0.3), 0.04, 0.5); ends.append(V[end])
+            c = b + (rnd.random() - 0.5) * 1.2
+            V.append((V[end][0] + math.cos(c) * 0.8, V[end][1] + math.sin(c) * 0.8, V[end][2] + 0.25)); E.append((end, len(V) - 1)); R.append(0.022)
+    me = bpy.data.meshes.new(name + 'Skel'); me.from_pydata(V, E, []); o = bpy.data.objects.new(name + 'Skel', me); col.objects.link(o)
+    sk = o.modifiers.new('Skin', 'SKIN'); sv = me.skin_vertices[0].data
+    for i, r in enumerate(R): sv[i].radius = (r, r)
+    sv[0].use_root = True; sk.branch_smoothing = 0.6
+    bark = baked(o, [('SUBSURF', {'levels': 2, 'render_levels': 2}), ('DECIMATE', {'ratio': 1.0})])
+    ratio = min(1.0, bark_tris / max(1, sum(len(p.vertices) - 2 for p in bark.polygons)))
+    t = bpy.data.objects.new('tmp', bark); col.objects.link(t); bark = baked(t, [('DECIMATE', {'ratio': ratio})])
+    def bark_shade(v, what):
+        p = v.co
+        if what == 'move': return v.normal * noise.noise((p.x * 9, p.y * 9, p.z * 1.3)) * 0.035   # vertical bark ridges
+        return (0.5 + 0.5 * min(1, max(0, p.z / 4.5))) * (0.82 + 0.18 * noise.noise((p.x * 9, p.y * 9, p.z * 1.3)))
+    finish(name + 'Trunk', bark, bark_shade)
+    # canopy: flattened metaball ellipsoids round each bough end and scattered over the umbrella, fused into one mass
+    mb = bpy.data.metaballs.new(name + 'MB'); mb.resolution = 0.12; mb.threshold = 0.6
+    spots = [(e[0] + math.cos(a) * d, e[1] + math.sin(a) * d) for e in ends for a, d in [(rnd.random() * math.tau, rnd.random() * 1.0) for _ in range(4)]]
+    spots += [(math.cos(a) * d, math.sin(a) * d) for a, d in [(rnd.random() * math.tau, rnd.random() ** 0.6 * 3.2) for _ in range(30)]]
+    for (x, y) in spots:
+        el = mb.elements.new(type='ELLIPSOID'); d = math.hypot(x, y)
+        el.co = (x, y, 4.85 - d * 0.09 + rnd.random() * 0.2); el.radius = 0.75 + rnd.random() * 0.3
+        el.size_x = el.size_y = 0.95 + rnd.random() * 0.3; el.size_z = 0.38 + rnd.random() * 0.1
+    mo = bpy.data.objects.new(name + 'MB', mb); col.objects.link(mo)
+    leaves = baked(mo, [])
+    bpy.data.metaballs.remove(mb)
+    n0 = sum(len(p.vertices) - 2 for p in leaves.polygons)
+    t = bpy.data.objects.new('tmp', leaves); col.objects.link(t); leaves = baked(t, [('DECIMATE', {'ratio': min(1.0, leaf_tris / max(1, n0))})])
+    zs = [v.co.z for v in leaves.vertices]; lo, hi = min(zs), max(zs)
+    def leaf_shade(v, what):
+        p = v.co; f = noise.fractal((p.x * 0.9, p.y * 0.9, p.z * 0.9), 0.6, 2.0, 3); g = noise.noise((p.x * 3.2, p.y * 3.2, p.z * 3.2)); h5 = noise.noise((p.x * 7, p.y * 7, p.z * 7))
+        if what == 'move': return v.normal * (f * 0.22 + g * 0.08 + h5 * 0.04) * (1 if v.normal.z > -0.3 else 0.4)   # lumpy top, calmer flat underside
+        up = 0.5 + 0.5 * v.normal.z; h = (p.z - lo) / max(1e-6, hi - lo)
+        return (0.28 + 0.72 * up * (0.55 + 0.45 * h)) * (0.85 + 0.15 * g) * (0.9 + 0.1 * f)
+    finish(name + 'Leaves', leaves, leaf_shade)
+acacia_sculpt('Acacia', 4)
 grass('Grass', 18, 5, 0.9, 0.26, 0.26)
 bush('Bush', 6)
 rock('Rock', 7)
