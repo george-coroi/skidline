@@ -505,8 +505,11 @@ function buildStage(tr){
   const trunk=(r0,r1,h)=>new THREE.CylinderGeometry(r0,r1,h,9).translate(0,h/2,0);
   const blobCrown=(r0,y,seed)=>organic(new THREE.IcosahedronGeometry(r0,3),0.12,seed).translate(0,y,0);
   const B=n=>sceneryGeo(n+'Leaves','soft'), T=n=>sceneryGeo(n+'Trunk');
+  // trees more than 40 m from the road use the lighter Lo models from Blender: they're small on screen, and it frees the budget for detail up close
+  const isFar=t=>ds[gIdx(t.x,t.z)]>40, lod=(near,far,m,list,cast)=>{instanced(near,m,list.filter(t=>!isFar(t)),cast);instanced(far??near,m,list.filter(isFar),cast)};
+  const TL=n=>[T(n),sceneryGeo(n+'TrunkLo')], BL=n=>[B(n),sceneryGeo(n+'LeavesLo','soft')];
   if(biome.blob){
-    if(scenery){instanced(B('Acacia'),leaf(0.03),kindA);instanced(T('Acacia'),bark(0xa08a72),kindA)}else{
+    if(scenery){lod(...BL('Acacia'),leaf(0.03),kindA);lod(...TL('Acacia'),bark(0xa08a72),kindA)}else{
     instanced(shadeByHeight(mergeGeometries([blobCrown(2.2,3.4,1),blobCrown(1.5,4.5,2).translate(1.1,0,0.3),blobCrown(1.3,4.0,3).translate(-1,0,-0.4)]),1.5,5.5),leaf(0.03),kindA);
     instanced(trunk(0.25,0.38,2.4),bark(0x6a4a34),kindA)}
     kindB.forEach(t=>t.c=shade(0x5f8a4c,0.06));   // cactus: a trunk and two arms with rounded tops
@@ -521,10 +524,10 @@ function buildStage(tr){
       // Forest mixes in broadleaf trees (picked from the position, so the rest of the stage's random layout stays the same)
       const broad=biome.name==='Alpine'?[]:all.filter(t=>Math.abs(Math.sin(t.x*12.99+t.z*78.23)*43758.5)%1<0.35); all=all.filter(t=>!broad.includes(t));
       broad.forEach(t=>t.c=shade(0x4f7a32,0.1));
-      instanced(B('Pine'),leaf(0.035),all); instanced(T('Pine'),bark(0x5a4030),all);
-      instanced(B('Broadleaf'),leaf(0.03),broad); instanced(T('Broadleaf'),bark(0x5e4632),broad);
-      if(biome.name==='Alpine') instanced(sceneryGeo('PineSnow','up'),windy(new THREE.MeshStandardMaterial({color:0xf4f7fa,vertexColors:true,roughness:0.6}),0.035),all,false);
-      else{kindB.forEach(t=>t.c=shade(0x325b3a,0.06)); instanced(B('Spruce'),leaf(0.03),kindB); instanced(T('Spruce'),bark(0x4a3628),kindB)}
+      lod(...BL('Pine'),leaf(0.035),all); lod(...TL('Pine'),bark(0x5a4030),all);
+      lod(...BL('Broadleaf'),leaf(0.03),broad); lod(...TL('Broadleaf'),bark(0x5e4632),broad);
+      if(biome.name==='Alpine') lod(sceneryGeo('PineSnow','up'),sceneryGeo('PineSnowLo','up'),windy(new THREE.MeshStandardMaterial({color:0xf4f7fa,vertexColors:true,roughness:0.6}),0.035),all,false);
+      else{kindB.forEach(t=>t.c=shade(0x325b3a,0.06)); lod(...BL('Spruce'),leaf(0.03),kindB); lod(...TL('Spruce'),bark(0x4a3628),kindB)}
     } else {
     instanced(pine,leaf(0.035),all);
     instanced(trunk(0.22,0.34,2.2),bark(0x5a4030),all);
