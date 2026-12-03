@@ -177,10 +177,15 @@ flagMat.onBeforeCompile=s=>{s.uniforms.uTime=windU;s.vertexShader='uniform float
   '#include <begin_vertex>\nfloat ph=0.;\n#ifdef USE_INSTANCING\nph=instanceMatrix[3].x*0.3+instanceMatrix[3].z*0.2;\n#endif\ntransformed.z+=sin(uTime*7.+position.x*5.+ph)*0.1*position.x;')};
 flagMat.customProgramCacheKey=()=>'flag';
 // gradient sky dome and a ring of far hills; both follow the camera so they always look infinitely far away
-const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:{top:{value:new THREE.Color()},bottom:{value:new THREE.Color()},sunD:{value:new THREE.Vector3(-70,52,62).normalize()},glow:{value:new THREE.Color(0xffc68a)}},
+const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:{top:{value:new THREE.Color()},bottom:{value:new THREE.Color()},sunD:{value:new THREE.Vector3(-70,52,62).normalize()},glow:{value:new THREE.Color(0xffc68a)},uTime:windU},
   vertexShader:'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  // gradient plus a soft glow and a bright disc around the sun
-  fragmentShader:'uniform vec3 top;uniform vec3 bottom;uniform vec3 sunD;uniform vec3 glow;varying vec3 d;void main(){float h=d.y;vec3 c=mix(bottom,top,smoothstep(0.,.5,h));float s=max(dot(normalize(d),sunD),0.);c+=glow*(pow(s,8.)*0.35+pow(s,64.)*0.6)+vec3(1.,.95,.85)*smoothstep(.9985,.9992,s)*4.;gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}'});
+  // gradient plus a soft glow and a bright disc around the sun, and soft clouds: noise on a flat cloud deck, warm on the sun side, thinning to the horizon, drifting slowly
+  fragmentShader:'uniform vec3 top;uniform vec3 bottom;uniform vec3 sunD;uniform vec3 glow;uniform float uTime;varying vec3 d;'+
+  'float hs(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+vec2(1,1)),f.x),f.y);}'+
+  'float fbm(vec2 p){float v=0.,a=.5;for(int k=0;k<5;k++){v+=a*vn(p);p=p*2.03+vec2(1.7,9.2);a*=.5;}return v;}'+
+  'void main(){vec3 n=normalize(d);float h=n.y;vec3 c=mix(bottom,top,smoothstep(0.,.5,h));float s=max(dot(n,sunD),0.);c+=glow*(pow(s,8.)*0.35+pow(s,64.)*0.6)+vec3(1.,.95,.85)*smoothstep(.9985,.9992,s)*4.;'+
+  'if(h>0.){vec2 uv=n.xz/(h+.12)*1.4+vec2(uTime*.006,uTime*.002);float cl=smoothstep(.52,.78,fbm(uv))*smoothstep(0.,.22,h);vec3 cc=mix(bottom,vec3(1.,.97,.92),.55)+glow*pow(s,4.)*.35;c=mix(c,cc,cl*.85);}'+
+  'gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}'});
 const pmrem=new THREE.PMREMGenerator(renderer), envScene=new THREE.Scene(); let envRT=null;
 function updateEnvironment(){   // reflections and soft sky light come from the same sky the player sees
   envScene.children.length=0; envScene.add(new THREE.Mesh(new THREE.SphereGeometry(100,32,16),skyMat));
