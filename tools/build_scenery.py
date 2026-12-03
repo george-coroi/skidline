@@ -212,22 +212,30 @@ bush('Bush', 6)
 rock('Rock', 7)
 
 # ---------- canyon ----------
-def layered_rock(name, seed, layers, sides=16):
-    """a butte or spire: one rough outline shared by every layer, so the walls read as straight cliffs; each sandstone layer is a
-    few per cent wider or narrower than the one below (small ledges), the layers alternate light and dark like strata, and a
-    sloping skirt of scree sits round the foot. Flat top"""
+def layered_rock(name, seed, layers, sides=28):
+    """a butte or spire: one rough outline shared by every layer, cut by deep vertical gullies, so the walls read as straight
+    eroded cliffs; each sandstone layer is a few per cent wider or narrower than the one below (small ledges), built from
+    several slightly wobbling rings, the layers alternate light and dark like strata, and a skirt of scree sits round the foot.
+    Flat top"""
     rnd = random.Random(seed); m = Mesh()
-    outline = [1 + 0.1 * math.sin(i / sides * math.tau * 3 + seed) + 0.06 * math.sin(i / sides * math.tau * 7 + seed * 2) + (rnd.random() - 0.5) * 0.1 for i in range(sides)]
-    ring = lambda r, y, k, lean=0.0: [m.add((math.cos(i / sides * math.tau) * r * outline[i] * (1 + (rnd.random() - 0.5) * lean), y, math.sin(i / sides * math.tau) * r * outline[i] * (1 + (rnd.random() - 0.5) * lean)), k) for i in range(sides)]
+    gully = [0.0] * sides
+    for g in range(sides // 4):   # a few grooves, each one to two sides wide, running the full height
+        c = rnd.randrange(sides); d = 0.15 + rnd.random() * 0.15
+        for o in (-1, 0, 1): gully[(c + o) % sides] = max(gully[(c + o) % sides], d * (1 if o == 0 else 0.4 * rnd.random()))
+    outline = [1 + 0.09 * math.sin(i / sides * math.tau * 3 + seed) + 0.05 * math.sin(i / sides * math.tau * 7 + seed * 2) + (rnd.random() - 0.5) * 0.08 - gully[i] for i in range(sides)]
+    dark = [1 - gully[i] * 2.2 for i in range(sides)]   # grooves sit in shade
+    ring = lambda r, y, k, lean=0.0: [m.add((math.cos(i / sides * math.tau) * r * outline[i] * (1 + (rnd.random() - 0.5) * lean), y, math.sin(i / sides * math.tau) * r * outline[i] * (1 + (rnd.random() - 0.5) * lean)), k * dark[i]) for i in range(sides)]
     def join(lo, hi):
         for i in range(sides):
             j = (i + 1) % sides; m.f.append((lo[i], lo[j], hi[j], hi[i]))
-    foot = ring(layers[0][0] * 1.35, -0.05, 0.55, 0.15)   # scree skirt
-    prev = ring(layers[0][0] * 1.02, layers[0][1] * 0.35, 0.7, 0.05); join(foot, prev); y = layers[0][1] * 0.35
+    foot = ring(layers[0][0] * 1.35, -0.05, 0.55, 0.2)   # scree skirt
+    prev = ring(layers[0][0] * 1.02, layers[0][1] * 0.35, 0.7, 0.06); join(foot, prev); y = layers[0][1] * 0.35
     for li, (r, h) in enumerate(layers):
         shade = (0.8 if li % 2 else 1.0) * (0.8 + 0.2 * li / len(layers))
-        lo = ring(r, y, shade * 0.9, 0.03); join(prev, lo)
-        y += h; hi = ring(r * 0.985, y, shade, 0.03); join(lo, hi); prev = hi
+        lo = ring(r, y, shade * 0.9, 0.04); join(prev, lo); prev = lo
+        for q in (1, 2, 3):   # wobbling rings up the layer, narrowing slightly
+            hi = ring(r * (1 - 0.005 * q) * (0.97 + rnd.random() * 0.06), y + h * q / 3, shade * (0.92 + 0.03 * q), 0.07); join(prev, hi); prev = hi
+        y += h
     c = m.add((0, y + 0.01, 0), 1.0)
     for i in range(sides): m.f.append((c, prev[(i + 1) % sides], prev[i]))
     make(name, m.v, m.f, m.k)
@@ -264,7 +272,7 @@ def saguaro(name):
     make(name, m.v, m.f, m.k)
 
 layered_rock('Butte', 8, [(1.0, 0.3), (0.97, 0.22), (0.95, 0.34), (0.96, 0.18), (0.92, 0.3), (0.9, 0.16)])
-layered_rock('Spire', 9, [(1.0, 0.45), (0.86, 0.5), (0.72, 0.55), (0.62, 0.5), (0.58, 0.4), (0.78, 0.14)], 12)
+layered_rock('Spire', 9, [(1.0, 0.3), (0.95, 0.3), (0.88, 0.35), (0.82, 0.3), (0.76, 0.35), (0.7, 0.3), (0.64, 0.35), (0.6, 0.25), (0.74, 0.14)], 20)
 saguaro('Saguaro')
 
 # ---------- forest floor ----------
