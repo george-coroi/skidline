@@ -381,7 +381,9 @@ function buildStage(tr){
       // on the inside of a tight bend the outer rows are pulled in to the same point; giving them the bank's 3 m drop there stood a dark wall up through the road
       const pinched=Math.abs(across[a])>lim[across[a]>0?1:0][j], edge=a===0||a===A-1, lf=bridge[j]&&edge?-0.7:pinched?Math.max(lift[a],-0.6):lift[a];
       rp.push(vx,ey[j]+lf-fade*0.9,vz); ru.push(across[a]/4,j*STEP/5);
-      const c=bridge[j]&&shadeA[a]<=0?vergeC.copy(concrete):(shadeA[a]>0?base.clone().multiplyScalar(shadeA[a]*f):shadeA[a]<0?vergeC.copy(base).multiplyScalar(0.8).lerp(grassEdge,0.5):vergeC.copy(grassEdge)).lerp(grassEdge,fade);
+      let c=bridge[j]&&shadeA[a]<=0?vergeC.copy(concrete):(shadeA[a]>0?base.clone().multiplyScalar(shadeA[a]*f):shadeA[a]<0?vergeC.copy(base).multiplyScalar(0.8).lerp(grassEdge,0.5):vergeC.copy(grassEdge)).lerp(grassEdge,fade);
+      // cars cut across the outside of tight bends and throw road material onto the verge there
+      if(shadeA[a]<=0&&!bridge[j]&&(side[j]>0?1:0)!==(across[a]>0?1:0))c.lerp(tmpCol.copy(base).multiplyScalar(0.92),clamp(26/rawR[j]-0.35,0,0.55)*(1-fade));
       rc.push(c.r,c.g,c.b);
       if(j<M-1&&a<A-1){const q=j*A+a;ri.push(q,q+A,q+1,q+1,q+A,q+A+1)}
     }
@@ -541,6 +543,10 @@ function buildStage(tr){
   if(biome.tuft){   // grass tufts along the verges: cheap detail that makes the road edge read at speed
     const tuft=mergeGeometries([0,1,2,3,4].map(k=>new THREE.ConeGeometry(0.06,0.7+(k%2)*0.3,4).rotateZ((k-2)*0.28).translate((k-2)*0.1,0.4,(k%2-0.5)*0.12)));
     const tufts=place(scenery?(quality==='high'?5000:3000):3600,W+1.2,26,(x,y,z)=>({x,y:y+0.1,z,s:0.6+r()*0.9,ry:r()*6.3,c:(biome.blob?new THREE.Color(biome.tuft).lerp(SAND,0.25):groundAt(x,z)).multiplyScalar(1.05+r()*0.3).offsetHSL(0.012,0.05,0)}));
+    // tufts growing right up to and just over the road edge, so the road doesn't end in one clean line
+    if(scenery)for(let j=EX;j<=EX+n;j++){if(bridge[j]||r()>(quality==='high'?0.9:0.45))continue;
+      const sd=r()<0.5?-1:1, o=sd*Math.min(W-0.4+r()*1.6,lim[sd>0?1:0][j]-0.2), f=(r()-0.5)*STEP, x=ex[j]+etz[j]*o+etx[j]*f, z=ez[j]-etx[j]*o+etz[j]*f;
+      tufts.push({x,y:ey[j]+liftAt(o)+0.05,z,s:0.35+r()*0.4,ry:r()*6.3,c:(biome.blob?new THREE.Color(biome.tuft).lerp(SAND,0.25):groundAt(x,z)).multiplyScalar(1.05+r()*0.3).offsetHSL(0.012,0.05,0)})}
     const grassGeo=sceneryGeo('Grass','up');
     instanced(grassGeo??tuft,grassGeo?windy(new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.9,side:THREE.DoubleSide}),0.18,0.1):windy(mat(0xffffff),0.12),tufts,false);
     // low shrubs between the verge and the tree line, tinted from the ground and the trees
