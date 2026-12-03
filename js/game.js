@@ -359,7 +359,7 @@ function buildStage(tr){
     for(let a=0;a<A;a++){
       const [vx,vz]=OX(j,a);
       // on the inside of a tight bend the outer rows are pulled in to the same point; giving them the bank's 3 m drop there stood a dark wall up through the road
-      const pinched=Math.abs(across[a])>lim[across[a]>0?1:0][j], edge=a===0||a===A-1, lf=bridge[j]&&edge?-0.7:pinched?Math.max(lift[a],-0.15):lift[a];
+      const pinched=Math.abs(across[a])>lim[across[a]>0?1:0][j], edge=a===0||a===A-1, lf=bridge[j]&&edge?-0.7:pinched?Math.max(lift[a],-0.6):lift[a];
       rp.push(vx,ey[j]+lf-fade*0.9,vz); ru.push(across[a]/4,j*STEP/5);
       const c=bridge[j]&&shadeA[a]<=0?vergeC.copy(concrete):(shadeA[a]>0?base.clone().multiplyScalar(shadeA[a]*f):shadeA[a]<0?vergeC.copy(base).multiplyScalar(0.8).lerp(grassEdge,0.5):vergeC.copy(grassEdge)).lerp(grassEdge,fade);
       rc.push(c.r,c.g,c.b);
