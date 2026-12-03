@@ -193,20 +193,25 @@ function updateEnvironment(){   // reflections and soft sky light come from the 
   envRT?.dispose(); envRT=pmrem.fromScene(envScene,0,0.1,500); scene.environment=envRT.texture;
 }
 const sky=new THREE.Mesh(new THREE.SphereGeometry(1000,32,16),skyMat); sky.renderOrder=-2; sky.frustumCulled=false; scene.add(sky);
-const hillsMat=new THREE.MeshBasicMaterial({color:0xffffff,fog:false,depthWrite:false}); let hills=null;
-function makeHills(biome,r){
+const hillsMat=new THREE.MeshBasicMaterial({vertexColors:true,fog:false,depthWrite:false}); let hills=null;
+// two rings for depth: a pale far range, then a lower, darker near range drawn over it; each fades into the haze at its foot
+function makeHills(biome,r,horizon){
   if(hills){scene.remove(hills);hills.geometry.dispose()}
-  const pos=[],N=90,R=900;
-  for(let i=0;i<N;i++){
-    const a0=i/N*Math.PI*2,a1=(i+1)/N*Math.PI*2, h=()=>35+r()*55+Math.sin(i*0.4)*20;
-    if(biome.blob&&!hillH.length)for(let k=0;k<N;){const run=2+Math.floor(r()*5),top=r()<0.55?60+r()*45:18+r()*14;for(let q=0;q<run&&k<N;q++,k++)hillH[k]=top}   // Canyon: runs of equal height read as flat-topped mesas
-    const h0=hillH[i]??=h(), h1=hillH[(i+1)%N]??=h();
-    pos.push(Math.sin(a0)*R,-20,Math.cos(a0)*R, Math.sin(a1)*R,-20,Math.cos(a1)*R, Math.sin(a0)*R,h0,Math.cos(a0)*R,
-             Math.sin(a1)*R,-20,Math.cos(a1)*R, Math.sin(a1)*R,h1,Math.cos(a1)*R, Math.sin(a0)*R,h0,Math.cos(a0)*R);
+  const pos=[],col=[],N=90, base=new THREE.Color(biome.hills);
+  for(const [R,haze,hk,foot] of [[900,0.5,1,0.9],[640,0.12,0.55,0.75]]){
+    const top=base.clone().lerp(horizon,haze), low=top.clone().lerp(horizon,foot), H=[];
+    for(let i=0;i<N;i++){
+      const a0=i/N*Math.PI*2,a1=(i+1)/N*Math.PI*2, h=()=>(35+r()*55+Math.sin(i*0.4+R)*20)*hk;
+      if(biome.blob&&R===900&&!hillH.length)for(let k=0;k<N;){const run=2+Math.floor(r()*5),t=r()<0.55?60+r()*45:18+r()*14;for(let q=0;q<run&&k<N;q++,k++)hillH[k]=t}   // Canyon: runs of equal height read as flat-topped mesas
+      const src=R===900?hillH:H, h0=src[i]??=h(), h1=src[(i+1)%N]??=h();
+      pos.push(Math.sin(a0)*R,-20,Math.cos(a0)*R, Math.sin(a1)*R,-20,Math.cos(a1)*R, Math.sin(a0)*R,h0,Math.cos(a0)*R,
+               Math.sin(a1)*R,-20,Math.cos(a1)*R, Math.sin(a1)*R,h1,Math.cos(a1)*R, Math.sin(a0)*R,h0,Math.cos(a0)*R);
+      for(const c of[low,low,top,low,top,top])col.push(c.r,c.g,c.b);
+    }
   }
-  const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3)); g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
   hills=new THREE.Mesh(g,hillsMat); hills.renderOrder=-1; hills.frustumCulled=false; scene.add(hills);
-  hillsMat.color.set(biome.hills); hillH.length=0;
+  hillH.length=0;
 }
 const hillH=[];
 sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); sun.shadow.bias=-0.0002; sun.shadow.normalBias=0.06;   // normalBias stops striped "shadow acne"
@@ -279,7 +284,7 @@ function buildStage(tr){
   const {biome,n,px,py,pz,tx,tz,surf,heightAt}=tr, r=rngFrom(tr.code+'/look');
   const horizon=new THREE.Color(biome.sky).lerp(GOLD,0.3);   // warm haze at the horizon; fog uses the same colour so they meet cleanly
   scene.background=horizon.clone(); scene.fog=new THREE.Fog(horizon,120,560);
-  skyMat.uniforms.top.value.set(biome.top); skyMat.uniforms.bottom.value.copy(horizon); makeHills(biome,r); hillsMat.color.lerp(horizon,0.35);
+  skyMat.uniforms.top.value.set(biome.top); skyMat.uniforms.bottom.value.copy(horizon); makeHills(biome,r,horizon);
   hemi.groundColor.set(biome.low); updateEnvironment();
   const ground=new THREE.Color(biome.ground), lowC=new THREE.Color(biome.low), hiC=new THREE.Color(biome.hi), rockC=new THREE.Color(biome.rock), tmpCol=new THREE.Color(), dryC=hiC.clone().lerp(new THREE.Color(0xb9a46a),0.55);
 
