@@ -576,6 +576,12 @@ function buildStage(tr){
     for(let i=0;i<nm.count;i++){const t=clamp((nm.getY(i)-0.78)/0.12,0,1);cl.setXYZ(i,cl.getX(i)+(k.r-cl.getX(i))*t,cl.getY(i)+(k.g-cl.getY(i))*t,cl.getZ(i)+(k.b-cl.getZ(i))*t)}}
   instanced(rockGeo??organic(new THREE.IcosahedronGeometry(1,1),0.28,11),new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:!!rockGeo,roughness:0.85,flatShading:true}),rocks);
   rocks.forEach(t=>solid(t.x,t.z,0.85*t.s));
+  // loose stones thrown to the edges of gravel roads, so the edge isn't one clean line; too small to hit
+  if(rockGeo){const pebbles=[],gravelC=new THREE.Color(SURF.gravel.col).lerp(stoneC,0.8);
+    for(let j=EX;j<=EX+n;j++){if(surf[j-EX]!=='gravel'||bridge[j]||r()>(quality==='high'?0.7:0.3))continue;
+      const sd=r()<0.5?-1:1, o=sd*Math.min(W-0.5+r()*2,lim[sd>0?1:0][j]-0.2), f=(r()-0.5)*STEP, s=0.12+r()*r()*0.32;
+      pebbles.push({x:ex[j]+etz[j]*o+etx[j]*f,y:ey[j]+liftAt(o)-s*0.2,z:ez[j]-etx[j]*o+etz[j]*f,s,sy:s*0.6,ry:r()*6.3,c:gravelC.clone().multiplyScalar(0.55+r()*0.6)})}
+    instanced(rockGeo,new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:0.9,flatShading:true}),pebbles,false)}
   if(biome.blob&&scenery){
     const cr=rngFrom(tr.code+'/canyon'), clearOf=(x,z,R)=>{const g=Math.ceil((R+W+4)/RG),cx=Math.floor(x/RG),cz=Math.floor(z/RG);
       for(let a=-g;a<=g;a++)for(let b=-g;b<=g;b++)for(const k of roadGrid.get((cx+a)+','+(cz+b))||[])if(Math.hypot(x-px[k],z-pz[k])<R+W+4)return false;return !zones.some(q=>Math.hypot(x-q.x,z-q.z)<q.r+R)};
