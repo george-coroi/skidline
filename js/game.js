@@ -234,8 +234,10 @@ const JACKETS=[0x2d4a6b,0x3d5a3a,0xb5452f,0xd98a2b,0x5b5f66,0xd9c24a,0x1f2226,0x
 // darken a geometry toward its base (cheap baked occlusion for foliage)
 function shadeByHeight(geo,y0,y1,dark=0.55){geo=geo.index?geo:geo;const p=geo.attributes.position,c=new Float32Array(p.count*3);for(let i=0;i<p.count;i++){const k=dark+(1-dark)*clamp((p.getY(i)-y0)/(y1-y0),0,1);c[i*3]=c[i*3+1]=c[i*3+2]=k}geo.setAttribute('color',new THREE.BufferAttribute(c,3));return geo}
 
+// the version tag on this script's link (index.html) is passed to the models too, so a new release never mixes with cached old files
+const VER=new URL(import.meta.url).search;
 // trees and grass modelled in Blender (tools/build_scenery.py); if the file fails to load, the code-built ones are used
-const scenery=await new GLTFLoader().loadAsync('models/scenery.glb').catch(e=>{console.warn('scenery models not loaded, using the built-in ones',e);return null});
+const scenery=await new GLTFLoader().loadAsync('models/scenery.glb'+VER).catch(e=>{console.warn('scenery models not loaded, using the built-in ones',e);return null});
 // leaf normals point out from the crown (half and half with the real ones), so a tree lights like one soft mass, not a pile of facets; grass normals point up so it blends into the ground
 function sceneryGeo(name,how){
   const m=scenery?.scene.getObjectByName(name); if(!m)return null;
@@ -666,7 +668,7 @@ function numberTexture(plate){   // plate: the white door panel; without it, jus
   // Its materials are matched by name to the game's own, so the chosen paint colour and the brake lights keep working.
   const keep=new Set([doorMat,roofNum.material,mudMat]), amber=new THREE.MeshBasicMaterial({color:0xffb04a});
   const byName={Paint:paint,Glass:glass,Black:black,White:white,Chrome:chrome,Lamp:lamp,Indicator:amber,Brake:brakeMat};
-  new GLTFLoader().load('models/car.glb',g=>{
+  new GLTFLoader().load('models/car.glb'+VER,g=>{
     for(const o of [...body.children])if(!keep.has(o.material)){body.remove(o);o.geometry.dispose()}
     g.scene.traverse(o=>{if(o.isMesh){o.material=byName[o.material.name]??black;o.castShadow=o.receiveShadow=true}});
     body.add(g.scene);
