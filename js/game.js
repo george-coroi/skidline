@@ -545,6 +545,9 @@ function buildStage(tr){
   // faceted, part-buried stones with their own shade each, instead of smooth grey blobs
   const stoneC=new THREE.Color(biome.blob?0xa2633a:0x8f8c86), rocks=place(280,W+2.5,40,(x,y,z)=>{const s=0.4+r()*1.8;return{x,y:groundY(x,z,0.8*s)-0.18*s,z,s,sy:s*(0.55+r()*0.35),ry:r()*6.3,c:stoneC.clone().offsetHSL((r()-0.5)*0.03,(r()-0.5)*0.05,(r()-0.5)*0.12)}});
   const rockGeo=sceneryGeo('Rock');
+  // Alpine: snow settles on the upward faces; the vertex colour cancels the grey stone so the product comes out white
+  if(rockGeo&&biome.name==='Alpine'){const nm=rockGeo.attributes.normal,cl=rockGeo.attributes.color,k=new THREE.Color(0xf2f6fa); k.setRGB(k.r/stoneC.r,k.g/stoneC.g,k.b/stoneC.b);
+    for(let i=0;i<nm.count;i++){const t=clamp((nm.getY(i)-0.78)/0.12,0,1);cl.setXYZ(i,cl.getX(i)+(k.r-cl.getX(i))*t,cl.getY(i)+(k.g-cl.getY(i))*t,cl.getZ(i)+(k.b-cl.getZ(i))*t)}}
   instanced(rockGeo??organic(new THREE.IcosahedronGeometry(1,1),0.28,11),new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:!!rockGeo,roughness:0.85,flatShading:true}),rocks);
   rocks.forEach(t=>solid(t.x,t.z,0.85*t.s));
   if(biome.blob&&scenery){
