@@ -230,6 +230,11 @@ composer.addPass(new RenderPass(scene,camera));
 const gtao=new GTAOPass(scene,camera,innerWidth,innerHeight); gtao.blendIntensity=0.85;
 gtao.updateGtaoMaterial({radius:1.6,distanceExponent:1.4,thickness:0.8,scale:1.0,samples:12});   // smaller radius and thickness: thin things like spectators no longer get a dark wedge cut into them composer.addPass(gtao);
 const bloom=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),0.22,0.5,0.95); composer.addPass(bloom);
+// speed blur: past ~50 km/h the frame streaks outward from a point just above the car, stronger towards the edges; the car stays sharp
+const speedBlur=new ShaderPass({uniforms:{tDiffuse:{value:null},uStr:{value:0}},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:'uniform sampler2D tDiffuse;uniform float uStr;varying vec2 vUv;void main(){vec4 c=texture2D(tDiffuse,vUv);if(uStr<=0.){gl_FragColor=c;return;}'+
+  'vec2 d=vUv-vec2(.5,.42);float m=smoothstep(.18,.62,length(d*vec2(1.6,1.)));vec4 a=c;for(int i=1;i<10;i++)a+=texture2D(tDiffuse,vUv-d*uStr*m*float(i)/9.);gl_FragColor=a/10.;}'});
+composer.addPass(speedBlur);
 composer.addPass(new OutputPass());
 // final grade, so the whole frame reads as one look: gentle contrast curve, warm highlights, cool shadows, soft vignette
 composer.addPass(new ShaderPass({uniforms:{tDiffuse:{value:null}},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -962,13 +967,18 @@ function updateDust(dt){
 }
 
 // ---------- skid marks (ring buffer of dark quads under the rear wheels) ----------
-const SKIDS=2400, skidMesh=new THREE.InstancedMesh(new THREE.PlaneGeometry(0.34,1).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.22,depthWrite:false}),SKIDS);
+const skidMat=new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.26,depthWrite:false});
+// per-mark strength rides in the instance colour's red channel and scales the alpha: faint rolling tracks, dark slides
+skidMat.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <color_fragment>','diffuseColor.a*=vColor.r;')};
+const SKIDS=2400, skidMesh=new THREE.InstancedMesh(new THREE.PlaneGeometry(0.34,1).rotateX(-Math.PI/2),skidMat,SKIDS), skidK=new THREE.Color();
+for(let i=0;i<SKIDS;i++)skidMesh.setColorAt(i,skidK.setRGB(1,1,1));
 skidMesh.frustumCulled=false; scene.add(skidMesh); let skidNext=0, skidDist=0;
 const sk=new THREE.Object3D();
 function clearSkids(){sk.position.set(0,-9999,0);sk.updateMatrix();for(let i=0;i<SKIDS;i++)skidMesh.setMatrixAt(i,sk.matrix);skidMesh.instanceMatrix.needsUpdate=true}
 function updateSkids(dt){
   const sliding=Math.abs(car.vr)>2.5||(car.hand&&Math.abs(car.vf)>3);
-  if(!sliding||car.surf==='off'||car.air){skidDist=0;return}
+  const rolling=(car.surf==='gravel'||car.surf==='snow')&&Math.hypot(car.vx,car.vz)>2;
+  if(!(sliding||rolling)||car.surf==='off'||car.air){skidDist=0;return}
   skidDist+=Math.hypot(car.vx,car.vz)*dt;
   if(skidDist<0.7)return;
   // each mark is stretched back over the distance since the last one, so the trail never breaks into dashes
@@ -976,9 +986,9 @@ function updateSkids(dt){
   for(const s of[-0.95,0.95]){
     sk.position.set(car.x+fz*s-fx*1.35-bx,car.y+0.04,car.z-fx*s-fz*1.35-bz);
     sk.rotation.set(-car.pitch,Math.atan2(car.vx,car.vz),0,'YXZ'); sk.scale.set(1,1,len); sk.updateMatrix();   // tilt with the slope so marks don't sink into hills
-    skidMesh.setMatrixAt(skidNext,sk.matrix); skidNext=(skidNext+1)%SKIDS;
+    skidMesh.setMatrixAt(skidNext,sk.matrix); skidMesh.setColorAt(skidNext,skidK.setRGB(sliding?1:0.6,0,0)); skidNext=(skidNext+1)%SKIDS;
   }
-  skidMesh.instanceMatrix.needsUpdate=true;
+  skidMesh.instanceMatrix.needsUpdate=true; skidMesh.instanceColor.needsUpdate=true;
 }
 
 // ---------- engine sound ----------
@@ -1282,7 +1292,7 @@ function frame(now){
     // if the computer can't keep up while racing, drop to low quality once rather than stutter
     slow=state==='race'&&fps<40?slow+1:0; if(slow>=6&&quality==='high'&&!autoDropped){autoDropped=true;setQuality('low');say('Graphics set to LOW for smoothness · Q to change',3)}}
   const inp=readInput(), H=1/120;
-  windU.value=now/1000; animateCrowd(now/1000); animateBirds(now/1000); animateSnow(now/1000);
+  windU.value=now/1000; animateCrowd(now/1000); animateBirds(now/1000); animateSnow(now/1000); speedBlur.uniforms.uStr.value=state==='race'?clamp((Math.hypot(car.vx,car.vz)-14)/30,0,1)*0.045:0;
   if(state==='race'||state==='done'){
     let simDt=dt;
     if(state==='done'&&race.outro>0){simDt=dt*0.3;race.outro-=dt;if(race.outro<=0)showResults()}   // slow motion over the line
