@@ -185,6 +185,62 @@ grass('Grass', 18, 5, 0.9, 0.26, 0.26)
 bush('Bush', 6)
 rock('Rock', 7)
 
+# ---------- canyon ----------
+def layered_rock(name, seed, layers, sides=16):
+    """a butte or spire: one rough outline shared by every layer, so the walls read as straight cliffs; each sandstone layer is a
+    few per cent wider or narrower than the one below (small ledges), the layers alternate light and dark like strata, and a
+    sloping skirt of scree sits round the foot. Flat top"""
+    rnd = random.Random(seed); m = Mesh()
+    outline = [1 + 0.1 * math.sin(i / sides * math.tau * 3 + seed) + 0.06 * math.sin(i / sides * math.tau * 7 + seed * 2) + (rnd.random() - 0.5) * 0.1 for i in range(sides)]
+    ring = lambda r, y, k, lean=0.0: [m.add((math.cos(i / sides * math.tau) * r * outline[i] * (1 + (rnd.random() - 0.5) * lean), y, math.sin(i / sides * math.tau) * r * outline[i] * (1 + (rnd.random() - 0.5) * lean)), k) for i in range(sides)]
+    def join(lo, hi):
+        for i in range(sides):
+            j = (i + 1) % sides; m.f.append((lo[i], lo[j], hi[j], hi[i]))
+    foot = ring(layers[0][0] * 1.35, -0.05, 0.55, 0.15)   # scree skirt
+    prev = ring(layers[0][0] * 1.02, layers[0][1] * 0.35, 0.7, 0.05); join(foot, prev); y = layers[0][1] * 0.35
+    for li, (r, h) in enumerate(layers):
+        shade = (0.8 if li % 2 else 1.0) * (0.8 + 0.2 * li / len(layers))
+        lo = ring(r, y, shade * 0.9, 0.03); join(prev, lo)
+        y += h; hi = ring(r * 0.985, y, shade, 0.03); join(lo, hi); prev = hi
+    c = m.add((0, y + 0.01, 0), 1.0)
+    for i in range(sides): m.f.append((c, prev[(i + 1) % sides], prev[i]))
+    make(name, m.v, m.f, m.k)
+
+def sweep(m, path, radius, ribs=12, rib=0.13, cap=True):
+    """a ribbed tube along a path (list of points), radius per point; rounded cap at the end"""
+    def frame(i):
+        a = path[max(0, i - 1)]; b = path[min(len(path) - 1, i + 1)]
+        t = Vector((b[0] - a[0], b[1] - a[1], b[2] - a[2])).normalized()
+        u = Vector((0, 0, 1)) if abs(t.z) < 0.9 else Vector((1, 0, 0))
+        n = t.cross(u).normalized(); return n, t.cross(n).normalized()
+    rings = []
+    for i, p in enumerate(path):
+        n, b = frame(i); ring = []
+        for k in range(ribs * 2):
+            a = k / (ribs * 2) * math.tau; rr = radius[i] * (1 if k % 2 == 0 else 1 - rib)
+            v = Vector(p) + (n * math.cos(a) + b * math.sin(a)) * rr
+            ring.append(m.add(tuple(v), 1.0 if k % 2 == 0 else 0.72))
+        rings.append(ring)
+    N = ribs * 2
+    for r0, r1 in zip(rings, rings[1:]):
+        for k in range(N): m.f.append((r0[k], r0[(k + 1) % N], r1[(k + 1) % N], r1[k]))
+    if cap:
+        p = path[-1]; q = path[-2]; d = Vector((p[0] - q[0], p[1] - q[1], p[2] - q[2])).normalized()
+        tip = m.add(tuple(Vector(p) + d * radius[-1] * 0.9), 1.0)
+        for k in range(N): m.f.append((rings[-1][k], rings[-1][(k + 1) % N], tip))
+
+def saguaro(name):
+    m = Mesh()
+    sweep(m, [(0, -0.3, 0), (0, 1.5, 0), (0, 3.5, 0), (0, 5.2, 0)], [0.46, 0.45, 0.43, 0.38])
+    for (sx, y0, up, out) in ((1, 2.2, 1.8, 0.95), (-1, 2.9, 1.3, 0.85)):
+        path = [(0, y0, 0), (sx * out * 0.5, y0 + 0.05, 0), (sx * out, y0 + 0.4, 0), (sx * out, y0 + 0.4 + up * 0.5, 0), (sx * out, y0 + 0.4 + up, 0)]
+        sweep(m, path, [0.27, 0.27, 0.26, 0.25, 0.23])
+    make(name, m.v, m.f, m.k)
+
+layered_rock('Butte', 8, [(1.0, 0.3), (0.97, 0.22), (0.95, 0.34), (0.96, 0.18), (0.92, 0.3), (0.9, 0.16)])
+layered_rock('Spire', 9, [(1.0, 0.45), (0.86, 0.5), (0.72, 0.55), (0.62, 0.5), (0.58, 0.4), (0.78, 0.14)], 12)
+saguaro('Saguaro')
+
 if OUT:
     bpy.ops.object.select_all(action='DESELECT')
     for o in col.objects: o.select_set(True)

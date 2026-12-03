@@ -194,6 +194,7 @@ function makeHills(biome,r){
   const pos=[],N=90,R=900;
   for(let i=0;i<N;i++){
     const a0=i/N*Math.PI*2,a1=(i+1)/N*Math.PI*2, h=()=>35+r()*55+Math.sin(i*0.4)*20;
+    if(biome.blob&&!hillH.length)for(let k=0;k<N;){const run=2+Math.floor(r()*5),top=r()<0.55?60+r()*45:18+r()*14;for(let q=0;q<run&&k<N;q++,k++)hillH[k]=top}   // Canyon: runs of equal height read as flat-topped mesas
     const h0=hillH[i]??=h(), h1=hillH[(i+1)%N]??=h();
     pos.push(Math.sin(a0)*R,-20,Math.cos(a0)*R, Math.sin(a1)*R,-20,Math.cos(a1)*R, Math.sin(a0)*R,h0,Math.cos(a0)*R,
              Math.sin(a1)*R,-20,Math.cos(a1)*R, Math.sin(a1)*R,h1,Math.cos(a1)*R, Math.sin(a0)*R,h0,Math.cos(a0)*R);
@@ -265,6 +266,7 @@ function sceneryGeo(name,how){
   return g;
 }
 let stage=null, track=null, obstacles=new Map();
+const SAND=new THREE.Color(0xe9c99a), REDROCK=new THREE.Color(0x9a4a2a);   // Canyon ground: pale sand and deep red sandstone
 const sharedMat=new THREE.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:1});
 function buildStage(tr){
   if(stage){scene.remove(stage);stage.traverse(o=>{o.geometry?.dispose();if(o.material&&o.material!==sharedMat)o.material.dispose?.()})}
@@ -313,6 +315,7 @@ function buildStage(tr){
     tmpCol.lerp(lowC,clamp(1-(ds[v]-W-2)/10,0,0.35));
     // straw-coloured dry patches and mottling at two smaller scales break up the flat green
     if(biome.tuft)tmpCol.lerp(dryC,clamp(Math.sin(x*0.009-z*0.013+1.7)*Math.cos(x*0.012+z*0.006)*1.6-0.35,0,0.45));
+    if(biome.blob){const band=0.5+0.5*Math.sin(h*1.1+Math.sin(x*0.01+z*0.008)*1.5);tmpCol.lerp(SAND,clamp(0.15-h*0.015,0,0.15)*(0.5+0.5*Math.sin(x*0.02-z*0.015))).lerp(band>0.5?SAND:REDROCK,Math.abs(band-0.5)*(band>0.5?0.4:0.9))}
     tmpCol.multiplyScalar(1+0.12*(Math.sin(x*0.083+z*0.051)*Math.sin(z*0.077-x*0.034)+0.5*Math.sin(x*0.21+z*0.17)));
     tc[v*3]=tmpCol.r; tc[v*3+1]=tmpCol.g; tc[v*3+2]=tmpCol.b;
     if(i<nx&&j<nz)ti.push(v,v+NX,v+1,v+1,v+NX,v+NX+1);
@@ -350,7 +353,7 @@ function buildStage(tr){
   {const l2=lim.slice();for(let j=0;j<M;j++){let m=1e9;for(let o=-6;o<=6;o++)m=Math.min(m,l2[clamp(j+o,0,M-1)]+Math.abs(o)*0.35);lim[j]=m}}
   const concrete=new THREE.Color(0x8d8a84);
   for(let j=0;j<M;j++){
-    const base=new THREE.Color(SURF[surf[clamp(j-EX,0,n)]].col), f=1+0.03*Math.sin(j*0.045)+0.02*Math.sin(j*0.17);
+    const base=new THREE.Color(SURF[surf[clamp(j-EX,0,n)]].col); if(biome.blob&&surf[clamp(j-EX,0,n)]!=='tarmac')base.lerp(SAND,0.3).offsetHSL(0,-0.08,0.02); const f=1+0.03*Math.sin(j*0.045)+0.02*Math.sin(j*0.17);
     const beyond=Math.max(EX-j,j-EX-n,0)*STEP, fade=clamp((beyond-110)/60,0,1);
     for(let a=0;a<A;a++){
       const [vx,vz]=OX(j,a);
@@ -468,7 +471,7 @@ function buildStage(tr){
     kindB.forEach(t=>t.c=shade(0x5f8a4c,0.06));   // cactus: a trunk and two arms with rounded tops
     const arm=(x,y0,h,r)=>[new THREE.CylinderGeometry(r,r,h,10).translate(x,y0+h/2,0),new THREE.SphereGeometry(r,10,6,0,Math.PI*2,0,Math.PI/2).translate(x,y0+h,0)];
     const cactus=mergeGeometries([...arm(0,0,5,0.45),...arm(1.0,2.3,1.6,0.3),...arm(-0.9,2.8,1.3,0.28),new THREE.CylinderGeometry(0.3,0.3,1.0,10).rotateZ(Math.PI/2).translate(0.5,2.4,0),new THREE.CylinderGeometry(0.28,0.28,0.9,10).rotateZ(Math.PI/2).translate(-0.45,2.9,0)].map(g=>{g.deleteAttribute('uv');return g}));
-    instanced(cactus,new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.7}),kindB);
+    const sag=sceneryGeo('Saguaro'); instanced(sag??cactus,new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:!!sag,roughness:0.7}),kindB);
   } else {
     const tier=(r0,h,y,seed)=>organic(new THREE.ConeGeometry(r0,h,14,3),0.06,seed).translate(0,y,0);
     const pine=shadeByHeight(mergeGeometries([tier(2.7,3.6,3.4,1),tier(2.2,3.2,5.0,2),tier(1.7,2.8,6.5,3),tier(1.1,2.4,7.9,4)]),1.5,9.2,0.58);
@@ -493,11 +496,11 @@ function buildStage(tr){
   }
   if(biome.tuft){   // grass tufts along the verges: cheap detail that makes the road edge read at speed
     const tuft=mergeGeometries([0,1,2,3,4].map(k=>new THREE.ConeGeometry(0.06,0.7+(k%2)*0.3,4).rotateZ((k-2)*0.28).translate((k-2)*0.1,0.4,(k%2-0.5)*0.12)));
-    const tufts=place(scenery?(quality==='high'?5000:3000):3600,W+1.2,26,(x,y,z)=>({x,y:y+0.1,z,s:0.6+r()*0.9,ry:r()*6.3,c:groundAt(x,z).multiplyScalar(1.05+r()*0.3).offsetHSL(0.012,0.05,0)}));
+    const tufts=place(scenery?(quality==='high'?5000:3000):3600,W+1.2,26,(x,y,z)=>({x,y:y+0.1,z,s:0.6+r()*0.9,ry:r()*6.3,c:(biome.blob?new THREE.Color(biome.tuft).lerp(SAND,0.25):groundAt(x,z)).multiplyScalar(1.05+r()*0.3).offsetHSL(0.012,0.05,0)}));
     const grassGeo=sceneryGeo('Grass','up');
     instanced(grassGeo??tuft,grassGeo?windy(new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.9,side:THREE.DoubleSide}),0.18,0.1):windy(mat(0xffffff),0.12),tufts,false);
     // low shrubs between the verge and the tree line, tinted from the ground and the trees
-    const treeC=new THREE.Color(biome.tree), bushes=place(260,W+7,70,(x,y,z)=>{const s=0.55+r()*0.8;return{x,y:groundY(x,z,0.9*s)-0.15,z,s,sy:s*(0.6+r()*0.2),ry:r()*6.3,c:groundAt(x,z).lerp(treeC,0.55).multiplyScalar(1.05+r()*0.3)}});
+    const treeC=new THREE.Color(biome.blob?0x9aa77a:biome.tree), bushes=place(260,W+7,70,(x,y,z)=>{const s=0.55+r()*0.8;return{x,y:groundY(x,z,0.9*s)-0.15,z,s,sy:s*(0.6+r()*0.2),ry:r()*6.3,c:groundAt(x,z).lerp(treeC,0.55).multiplyScalar(1.05+r()*0.3)}});
     instanced(sceneryGeo('Bush','soft')??shadeByHeight(organic(new THREE.IcosahedronGeometry(1.1,2),0.16,21),-0.6,0.9,0.55),leaf(0.02),bushes);
   }
   trees.forEach(t=>solid(t.x,t.z,(t.kind&&!biome.blob?0.3:0.55)*t.s));
@@ -516,6 +519,18 @@ function buildStage(tr){
   const rockGeo=sceneryGeo('Rock');
   instanced(rockGeo??organic(new THREE.IcosahedronGeometry(1,1),0.28,11),new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:!!rockGeo,roughness:0.85,flatShading:true}),rocks);
   rocks.forEach(t=>solid(t.x,t.z,0.85*t.s));
+  if(biome.blob&&scenery){
+    const cr=rngFrom(tr.code+'/canyon'), clearOf=(x,z,R)=>{const g=Math.ceil((R+W+4)/RG),cx=Math.floor(x/RG),cz=Math.floor(z/RG);
+      for(let a=-g;a<=g;a++)for(let b=-g;b<=g;b++)for(const k of roadGrid.get((cx+a)+','+(cz+b))||[])if(Math.hypot(x-px[k],z-pz[k])<R+W+4)return false;return !zones.some(q=>Math.hypot(x-q.x,z-q.z)<q.r+R)};
+    const forms=(count,rMin,rMax,offMax,hMul)=>{const out=[];for(let t=0;t<count*20&&out.length<count;t++){
+      const s=rMin+cr()*(rMax-rMin), i=Math.floor(cr()*n), sd=cr()<0.5?-1:1, off=W+s+6+cr()*offMax, x=px[i]+tz[i]*off*sd, z=pz[i]-tx[i]*off*sd;
+      if(!clearOf(x,z,s*1.15))continue;
+      out.push({x,y:groundY(x,z,s*0.9)-0.5,z,s,sy:s*hMul*(0.7+cr()*0.6),ry:cr()*6.3,c:new THREE.Color(biome.rock).lerp(SAND,cr()*0.35).offsetHSL((cr()-0.5)*0.02,0,(cr()-0.5)*0.08)})}return out};
+    const buttes=forms(26,9,22,110,0.75), spires=forms(30,2.5,5.5,60,1.1), rockMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.92,flatShading:true});
+    instanced(sceneryGeo('Butte'),rockMat,buttes); instanced(sceneryGeo('Spire'),rockMat,spires);
+    // big rocks go in every 10 m collision cell they cover (the car only checks cells next to its own)
+    for(const t of [...buttes,...spires]){const R=0.95*t.s,o={x:t.x,z:t.z,r:R};for(let a=Math.floor((t.x-R)/10)-1;a<=Math.floor((t.x+R)/10)+1;a++)for(let b=Math.floor((t.z-R)/10)-1;b<=Math.floor((t.z+R)/10)+1;b++){const k=a+','+b;if(!obstacles.has(k))obstacles.set(k,[]);obstacles.get(k).push(o)}}
+  }
   // marker posts every 20 m, red on the outside of bends so you can read the corner from above
   const posts=[], white=new THREE.Color(0xf2eee6), red=new THREE.Color(0xd8352a);
   for(let i=4;i<n-4;i+=10)for(const s of[-1,1]){
