@@ -206,7 +206,7 @@ def layered_rock(name, seed, layers, sides=16):
     for i in range(sides): m.f.append((c, prev[(i + 1) % sides], prev[i]))
     make(name, m.v, m.f, m.k)
 
-def sweep(m, path, radius, ribs=12, rib=0.13, cap=True):
+def sweep(m, path, radius, ribs=12, rib=0.13, cap=True, shade=1.0):
     """a ribbed tube along a path (list of points), radius per point; rounded cap at the end"""
     def frame(i):
         a = path[max(0, i - 1)]; b = path[min(len(path) - 1, i + 1)]
@@ -219,14 +219,14 @@ def sweep(m, path, radius, ribs=12, rib=0.13, cap=True):
         for k in range(ribs * 2):
             a = k / (ribs * 2) * math.tau; rr = radius[i] * (1 if k % 2 == 0 else 1 - rib)
             v = Vector(p) + (n * math.cos(a) + b * math.sin(a)) * rr
-            ring.append(m.add(tuple(v), 1.0 if k % 2 == 0 else 0.72))
+            ring.append(m.add(tuple(v), (1.0 if k % 2 == 0 or not rib else 0.72) * shade))
         rings.append(ring)
     N = ribs * 2
     for r0, r1 in zip(rings, rings[1:]):
         for k in range(N): m.f.append((r0[k], r0[(k + 1) % N], r1[(k + 1) % N], r1[k]))
     if cap:
         p = path[-1]; q = path[-2]; d = Vector((p[0] - q[0], p[1] - q[1], p[2] - q[2])).normalized()
-        tip = m.add(tuple(Vector(p) + d * radius[-1] * 0.9), 1.0)
+        tip = m.add(tuple(Vector(p) + d * radius[-1] * 0.9), shade)
         for k in range(N): m.f.append((rings[-1][k], rings[-1][(k + 1) % N], tip))
 
 def saguaro(name):
@@ -302,6 +302,25 @@ def flowers(name, seed, n=7):
         for p in range(10): hd.f.append((c, ring[(p + 1) % 10], ring[p]))
     make(name + 'Stems', st.v, st.f, st.k); make(name + 'Heads', hd.v, hd.f, hd.k)
 
+# ---------- spectators ----------
+def person(name):
+    """a standing spectator, feet at 0, shoulders at 1.4 (the game adds the head). Shade 1 = jacket, which the game tints
+    per person; dark trousers, boots and gloves stay dark whatever the jacket colour"""
+    m = Mesh()
+    for sx in (-1, 1):
+        sweep(m, [(sx * 0.1, 0.06, 0.0), (sx * 0.1, 0.45, 0.0), (sx * 0.11, 0.86, 0.0)], [0.075, 0.085, 0.1], ribs=4, rib=0, cap=False, shade=0.17)   # legs
+        sweep(m, [(sx * 0.1, 0.06, -0.06), (sx * 0.1, 0.06, 0.1)], [0.065, 0.06], ribs=4, rib=0, shade=0.09)                                        # boots
+        sweep(m, [(sx * 0.25, 1.34, 0.0), (sx * 0.31, 1.1, 0.02), (sx * 0.31, 0.86, 0.07)], [0.075, 0.07, 0.065], ribs=4, rib=0, cap=False)              # sleeves
+        sweep(m, [(sx * 0.31, 0.86, 0.07), (sx * 0.31, 0.8, 0.08)], [0.055, 0.05], ribs=4, rib=0, shade=0.2)                                            # gloves
+    t0 = len(m.v)
+    sweep(m, [(0, 0.78, 0), (0, 0.95, 0), (0, 1.2, 0), (0, 1.36, 0), (0, 1.43, 0)], [0.21, 0.22, 0.25, 0.22, 0.09], ribs=5, rib=0, cap=False)              # jacket
+    for i in range(t0, len(m.v)): x, y, z = m.v[i]; m.v[i] = (x, y, z * 0.7)                                                                         # flatter front to back
+    sweep(m, [(0, 1.38, 0), (0, 1.47, 0)], [0.1, 0.085], ribs=5, rib=0, cap=False, shade=0.75)                                                      # collar
+    sweep(m, [(0, 1.535, 0), (0, 1.585, 0)], [0.163, 0.163], ribs=6, rib=0, cap=False, shade=0.45)                                                # beanie: turned-up band
+    sweep(m, [(0, 1.58, 0), (0, 1.66, 0), (0, 1.7, 0)], [0.162, 0.148, 0.1], ribs=6, rib=0, shade=0.55)                                                                 # and crown
+    make(name, m.v, m.f, m.k)
+
+person('Person')
 fern('Fern', 10)
 log('Log', 11)
 stump('Stump', 12)

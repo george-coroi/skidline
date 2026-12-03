@@ -449,7 +449,7 @@ function buildStage(tr){
   instanced(new THREE.BoxGeometry(0.08,0.14,1),mat(0x9aa3ab),bRails);
   instanced(new THREE.BoxGeometry(1.1,1,1.1).translate(0,0.5,0),mat(0x8d8a84),pillars);
   // people: dark trousers and a jacket (vertex colours keep the legs dark while the instance colour paints the jacket), and a head
-  const person=mergeGeometries([tintGeo(new RoundedBoxGeometry(0.4,0.8,0.26,2,0.07).translate(0,0.4,0),0.16),tintGeo(new RoundedBoxGeometry(0.56,0.62,0.34,2,0.12).translate(0,1.08,0),1)]);
+  const person=sceneryGeo('Person')??mergeGeometries([tintGeo(new RoundedBoxGeometry(0.4,0.8,0.26,2,0.07).translate(0,0.4,0),0.16),tintGeo(new RoundedBoxGeometry(0.56,0.62,0.34,2,0.12).translate(0,1.08,0),1)]);
   crowd={bodies,heads,bm:instanced(person,new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.85}),bodies),hm:instanced(new THREE.SphereGeometry(0.15,14,10).translate(0,1.55,0),mat(0xffffff),heads)};
   // they hop when the car is near, so never let the renderer skip them on stale bounds
   for(const m of[crowd.bm,crowd.hm])if(m)m.frustumCulled=false;
