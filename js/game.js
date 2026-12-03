@@ -382,6 +382,17 @@ function buildStage(tr){
   const roadGeo=new THREE.BufferGeometry(); roadGeo.setAttribute('position',new THREE.Float32BufferAttribute(rp,3)); roadGeo.setAttribute('color',new THREE.Float32BufferAttribute(rc,3));
   roadGeo.setAttribute('uv',new THREE.Float32BufferAttribute(ru,2)); roadGeo.setIndex(ri); roadGeo.computeVertexNormals();
   const road=new THREE.Mesh(roadGeo,new THREE.MeshStandardMaterial({vertexColors:true,map:gravelTex,roughness:0.88})); road.receiveShadow=true; stage.add(road);
+  // painted lines on tarmac: solid edge lines and a dashed centre line, laid just above the road surface (height from the same cross-section)
+  const liftAt=o=>{o=Math.abs(o);for(let a=6;a<A-1;a++)if(o<=across[a+1])return lift[a]+(lift[a+1]-lift[a])*(o-across[a])/(across[a+1]-across[a]);return lift[A-1]};
+  const lp=[],li=[];
+  for(const [o0,dash] of [[-(W-0.6),false],[W-0.6,false],[0,true]]){let prev=-1;
+    for(let j=EX;j<=EX+n;j++){
+      if(surf[j-EX]!=='tarmac'||(dash&&Math.floor(j*STEP/3)%2)){prev=-1;continue}
+      const L=lim[o0>0?1:0][j], o=o0?Math.sign(o0)*Math.min(Math.abs(o0),L-0.3):0, v=lp.length/3;
+      for(const s of[-0.08,0.08])lp.push(ex[j]+etz[j]*(o+s),ey[j]+liftAt(o+s)+0.015,ez[j]-etx[j]*(o+s));
+      if(prev>=0)li.push(prev,v,prev+1,prev+1,v,v+1); prev=v}}
+  if(li.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(lp,3));g.setIndex(li);g.computeVertexNormals();
+    const lines=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0xd9d5c8,roughness:0.75,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));lines.receiveShadow=true;stage.add(lines)}
 
 
   // trees and rocks beside the road (solid: they go into the obstacle grid)
