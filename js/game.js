@@ -339,18 +339,19 @@ function buildStage(tr){
   // and its verges stop at the rails
   const clr=new Float32Array(M); for(let j=0;j<M;j++)clr[j]=ey[j]-terrainY(ex[j],ez[j]);
   const bridge=new Uint8Array(M); for(let j=0;j<M;j++){let c=1e9;for(let o=-4;o<=4;o++)c=Math.min(c,clr[clamp(j+o,0,M-1)]);bridge[j]=c>2.2?1:0}
-  const rawR=new Float32Array(M), side=new Int8Array(M), lim=new Float32Array(M);
+  const rawR=new Float32Array(M), side=new Int8Array(M), lim=[new Float32Array(M),new Float32Array(M)];   // lim[0]: right side, lim[1]: left side
   for(let j=0;j<M;j++){const a=clamp(j-3,0,M-1),b=clamp(j+3,0,M-1),cr=etx[a]*etz[b]-etz[a]*etx[b],ang=Math.acos(clamp(etx[a]*etx[b]+etz[a]*etz[b],-1,1));
     rawR[j]=(b-a)*STEP/Math.max(ang,1e-6); side[j]=cr<0?1:-1}
-  for(let j=0;j<M;j++){let r=1e9;for(let o=-6;o<=6;o++)r=Math.min(r,rawR[clamp(j+o,0,M-1)]);lim[j]=0.7*r}
+  // each side only takes the radius of bends that turn towards it: one shared limit also pulled in the outside edge just before a hairpin, leaving a notch
+  for(let j=0;j<M;j++)for(let q=0;q<2;q++){let r=1e9;for(let o=-6;o<=6;o++){const k=clamp(j+o,0,M-1);if((side[k]>0?1:0)===q)r=Math.min(r,rawR[k])}lim[q][j]=0.7*r}
   // then check every quad: any that still flipped over gets its inside points pulled in further, until none do
-  const OX=(j,a)=>{let o=across[a]*side[j]>lim[j]?side[j]*lim[j]:across[a];if(bridge[j])o=clamp(o,-W-1.2,W+1.2);return [ex[j]+etz[j]*o,ez[j]-etx[j]*o]};
+  const OX=(j,a)=>{const L=lim[across[a]>0?1:0][j];let o=Math.abs(across[a])>L?Math.sign(across[a])*L:across[a];if(bridge[j])o=clamp(o,-W-1.2,W+1.2);return [ex[j]+etz[j]*o,ez[j]-etx[j]*o]};
   for(let it=0;it<40;it++){let bad=false;
     for(let j=0;j<M-1;j++)for(let a=0;a<A-1;a++){const [x0,z0]=OX(j,a),[x1,z1]=OX(j+1,a),[x2,z2]=OX(j,a+1),[x3,z3]=OX(j+1,a+1);
-      if((z1-z0)*(x2-x0)-(x1-x0)*(z2-z0)<-1e-4||(z1-z2)*(x3-x2)-(x1-x2)*(z3-z2)<-1e-4){lim[j]*=0.8;lim[j+1]*=0.8;bad=true;break}}
+      if((z1-z0)*(x2-x0)-(x1-x0)*(z2-z0)<-1e-4||(z1-z2)*(x3-x2)-(x1-x2)*(z3-z2)<-1e-4){const q=across[a]+across[a+1]>0?1:0;lim[q][j]*=0.8;lim[q][j+1]*=0.8;bad=true;break}}
     if(!bad)break}
   // the loop above pulls in single samples, which left a saw-tooth edge; spread each pull-in over its neighbours (pulling in further never re-folds)
-  {const l2=lim.slice();for(let j=0;j<M;j++){let m=1e9;for(let o=-6;o<=6;o++)m=Math.min(m,l2[clamp(j+o,0,M-1)]+Math.abs(o)*0.35);lim[j]=m}}
+  for(const L of lim){const l2=L.slice();for(let j=0;j<M;j++){let m=1e9;for(let o=-6;o<=6;o++)m=Math.min(m,l2[clamp(j+o,0,M-1)]+Math.abs(o)*0.35);L[j]=m}}
   const concrete=new THREE.Color(0x8d8a84);
   for(let j=0;j<M;j++){
     const base=new THREE.Color(SURF[surf[clamp(j-EX,0,n)]].col); if(biome.blob&&surf[clamp(j-EX,0,n)]!=='tarmac')base.lerp(SAND,0.3).offsetHSL(0,-0.08,0.02); const f=1+0.03*Math.sin(j*0.045)+0.02*Math.sin(j*0.17);
@@ -358,7 +359,7 @@ function buildStage(tr){
     for(let a=0;a<A;a++){
       const [vx,vz]=OX(j,a);
       // on the inside of a tight bend the outer rows are pulled in to the same point; giving them the bank's 3 m drop there stood a dark wall up through the road
-      const pinched=across[a]*side[j]>lim[j], edge=a===0||a===A-1, lf=bridge[j]&&edge?-0.7:pinched?Math.max(lift[a],-0.15):lift[a];
+      const pinched=Math.abs(across[a])>lim[across[a]>0?1:0][j], edge=a===0||a===A-1, lf=bridge[j]&&edge?-0.7:pinched?Math.max(lift[a],-0.15):lift[a];
       rp.push(vx,ey[j]+lf-fade*0.9,vz); ru.push(across[a]/4,j*STEP/5);
       const c=bridge[j]&&shadeA[a]<=0?vergeC.copy(concrete):(shadeA[a]>0?base.clone().multiplyScalar(shadeA[a]*f):shadeA[a]<0?vergeC.copy(base).multiplyScalar(0.8).lerp(grassEdge,0.5):vergeC.copy(grassEdge)).lerp(grassEdge,fade);
       rc.push(c.r,c.g,c.b);
