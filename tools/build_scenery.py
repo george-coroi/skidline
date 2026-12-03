@@ -91,44 +91,6 @@ def trunk(name, h, r, seed, branches=()):
         tube(m, rnd, mid, (x, y, z), r * 0.38, r * 0.16, 2)
     make(name, m.v, m.f, m.k)
 
-# ---------- leafy crowns ----------
-def blob(m, cx, cy, cz, rx, ry, rz, rnd, seg=10, rings=6):
-    """a lumpy, slightly flattened ball of leaves: underneath dark, top light, speckled"""
-    start = len(m.v); ph = rnd.random() * 9
-    for j in range(1, rings):
-        b = j / rings * math.pi
-        for i in range(seg):
-            a = i / seg * math.tau + (j % 2) * math.pi / seg
-            n = 1 + 0.14 * math.sin(a * 3 + ph) * math.sin(b * 2 + ph) + (rnd.random() - 0.5) * 0.16
-            x, y, z = math.sin(b) * math.cos(a) * rx * n, math.cos(b) * ry * n, math.sin(b) * math.sin(a) * rz * n
-            m.add((cx + x, cy + y, cz + z), (0.4 + 0.6 * (0.5 + 0.5 * math.cos(b))) * (0.85 + rnd.random() * 0.15))
-    top = m.add((cx, cy + ry, cz), 1.0); bot = m.add((cx, cy - ry * 0.8, cz), 0.3)
-    for j in range(rings - 2):
-        for i in range(seg):
-            a0 = start + j * seg + i; a1 = start + j * seg + (i + 1) % seg
-            m.f.append((a0, a0 + seg, a1 + seg, a1))
-    last = start + (rings - 2) * seg
-    for i in range(seg):
-        m.f.append((top, start + i, start + (i + 1) % seg))
-        m.f.append((bot, last + (i + 1) % seg, last + i))
-
-def crown_clumps(rnd, cx, cy, cz, R, Ry, count, size, flat=1.0):
-    """leaf clumps scattered over the outside of an ellipsoid, plus one in the middle to fill it"""
-    out = [(cx, cy, cz, R * 0.8, Ry * 0.8, R * 0.8)]
-    for k in range(count):
-        u = rnd.random() * 2 - 1; a = rnd.random() * math.tau; u = u * 0.7 + 0.25   # favour the upper half
-        s = math.sqrt(max(0, 1 - u * u))
-        x, y, z = cx + math.cos(a) * s * R, cy + u * Ry, cz + math.sin(a) * s * R
-        sz = size * (0.75 + rnd.random() * 0.5)
-        out.append((x, y, z, sz, sz * 0.8 * flat, sz))
-    return out
-
-def broadleaf(name, clumps, seed, trunk_h, trunk_r, branches):
-    rnd = random.Random(seed); m = Mesh()
-    for c in clumps: blob(m, *c, rnd)
-    make(name + 'Leaves', m.v, m.f, m.k)
-    trunk(name + 'Trunk', trunk_h, trunk_r, seed, branches)
-
 # ---------- grass, bushes, rocks ----------
 def grass(name, blades, seed, height, spread, lean):
     """a clump of tapered, curving blades: dark at the root, light at the tip"""
@@ -147,11 +109,6 @@ def grass(name, blades, seed, height, spread, lean):
         for j in range(segs):
             (l0, r0), (l1, r1) = ids[j], ids[j + 1]; m.f.append((l0, r0, r1, l1))
         m.f.append((ids[-1][0], ids[-1][1], tip))
-    make(name, m.v, m.f, m.k)
-
-def bush(name, seed):
-    rnd = random.Random(seed); m = Mesh()
-    for c in crown_clumps(rnd, 0, 0.3, 0, 1.1, 0.55, 8, 0.75): blob(m, *c, rnd, 8, 5)
     make(name, m.v, m.f, m.k)
 
 def rock(name, seed):
@@ -174,41 +131,7 @@ def rock(name, seed):
 conifer('Pine', [(2.9, 2.5, 2.0), (2.45, 2.3, 3.4), (2.0, 2.1, 4.7), (1.55, 1.9, 5.9), (1.1, 1.7, 7.0), (0.6, 1.6, 8.1)], 7, 1, 8.5, 0.3, snow=True)
 # spruce: slimmer, with more and tighter skirts
 conifer('Spruce', [(2.0, 2.2, 1.6), (1.8, 2.0, 2.7), (1.55, 1.9, 3.8), (1.35, 1.8, 4.8), (1.15, 1.7, 5.8), (0.9, 1.6, 6.8), (0.65, 1.5, 7.8), (0.38, 1.5, 8.7)], 6, 2, 8.8, 0.22)
-# broadleaf: a forked trunk under a crown made of many overlapping leaf clumps
-rb = random.Random(3)
-broadleaf('Broadleaf', crown_clumps(rb, 0, 4.6, 0, 2.1, 1.5, 13, 1.05), 3, 3.6, 0.3, [(1.2, 4.0, 0.4), (-1.1, 3.9, -0.5), (0.1, 4.4, 1.0), (-0.3, 4.2, -1.1)])
-# acacia: the dry-country tree for Canyon. A short trunk splits low into three leaning limbs, each forking again, holding up a
-# wide, flat umbrella of thin ragged leaf pads with gaps between them
-def pad(m, cx, cy, cz, r, rnd, n=14):
-    """a thin, ragged-edged pad of leaves: domed light top, flat dark underside"""
-    top = m.add((cx, cy + r * 0.22, cz), 1.0); bot = m.add((cx, cy - r * 0.08, cz), 0.25); mid, rim = [], []
-    for i in range(n):
-        a = i / n * math.tau + rnd.random() * 0.2; e = r * (0.6 + rnd.random() ** 0.6 * 0.55)   # uneven reach: a ragged rim of leaf sprays
-        mid.append(m.add((cx + math.cos(a) * e * 0.55, cy + r * 0.16, cz + math.sin(a) * e * 0.55), 0.85 + rnd.random() * 0.15))
-        rim.append(m.add((cx + math.cos(a) * e, cy + (rnd.random() - 0.5) * 0.12, cz + math.sin(a) * e), 0.55 + rnd.random() * 0.15))
-    for i in range(n):
-        j = (i + 1) % n; m.f += [(top, mid[j], mid[i]), (mid[i], mid[j], rim[j], rim[i]), (rim[i], rim[j], bot)]
-
-def acacia(name, seed):
-    rnd = random.Random(seed); lv = Mesh(); tr = Mesh(); fork = (0.1, 1.5, 0)
-    tube(tr, rnd, (0, -0.35, 0), fork, 0.34, 0.24, 4, 1.1, seed)
-    ends = []
-    for k in range(3):
-        a = k / 3 * math.tau + rnd.random() * 0.5; d = 1.1 + rnd.random() * 0.4
-        knee = (math.cos(a) * d, 3.0 + rnd.random() * 0.4, math.sin(a) * d)
-        tube(tr, rnd, fork, knee, 0.22, 0.15, 2)
-        for s in (-0.45, 0.45):
-            b = a + s + (rnd.random() - 0.5) * 0.3; R = 2.0 + rnd.random() * 1.1
-            end = (math.cos(b) * R, 4.45 + rnd.random() * 0.3, math.sin(b) * R)
-            tube(tr, rnd, knee, end, 0.13, 0.06, 2); ends.append(end)
-    # the umbrella: a thin, bumpy layer of small flattened leaf clumps, packed round each branch end and filling the disc
-    spots = [(e[0] + math.cos(a) * d, e[2] + math.sin(a) * d) for e in ends for a, d in [(rnd.random() * math.tau, rnd.random() * 1.1) for _ in range(5)]]
-    spots += [(math.cos(a) * d, math.sin(a) * d) for a, d in [(rnd.random() * math.tau, rnd.random() ** 0.6 * 3.3) for _ in range(26)]]
-    for (x, z) in spots:
-        d = math.hypot(x, z); w = 0.55 + rnd.random() * 0.35
-        blob(lv, x, 4.85 - d * 0.09 + rnd.random() * 0.22, z, w, 0.26 + rnd.random() * 0.1, w * (0.8 + rnd.random() * 0.4), rnd, 7, 4)
-    make(name + 'Leaves', lv.v, lv.f, lv.k); make(name + 'Trunk', tr.v, tr.f, tr.k)
-# sculpted acacia: Blender's own modelling tools instead of stacked shapes. The trunk is a branching skeleton given thickness by
+# sculpted trees: Blender's own modelling tools instead of stacked shapes. The trunk is a branching skeleton given thickness by
 # the Skin modifier and smoothed by Subdivision, then grooved with stretched noise for bark. The canopy is a fused metaball
 # volume (flattened ellipsoids round each branch end), roughened with layered noise so it reads as sculpted leaf mass.
 # Both are decimated to a game-friendly size; vertex colours carry top light, dark underside and clump speckle.
@@ -231,58 +154,88 @@ def finish(name, me, shade):
     for p in me.polygons: p.use_smooth = True
     o = bpy.data.objects.new(name, me); col.objects.link(o); return o
 
-def acacia_sculpt(name, seed, leaf_tris=3000, bark_tris=900):
-    rnd = random.Random(seed)
-    # skeleton in Blender axes (z up): root, fork, three leaning limbs, each splitting into two boughs with a short twig each
-    V = [(0, 0, -0.35)]; E = []; R = [0.32]; ends = []
-    def grow(parent, p, r, kink=0.3):   # a crooked limb: a jittered midpoint, then the end; returns the end's index
-        q = V[parent]; m = tuple((q[i] + p[i]) / 2 + (rnd.random() - 0.5) * kink * (0.4 if i == 2 else 1) for i in range(3))
-        V.append(m); E.append((parent, len(V) - 1)); R.append((R[parent] + r) / 2)
-        V.append(p); E.append((len(V) - 2, len(V) - 1)); R.append(r); return len(V) - 1
-    fork = grow(0, (0.08, 0, 1.4), 0.2, 0.15)
-    for k in range(3):
-        a = k / 3 * math.tau + rnd.random() * 0.5; d = 1.0 + rnd.random() * 0.4
-        knee = grow(fork, (math.cos(a) * d, math.sin(a) * d, 2.9 + rnd.random() * 0.4), 0.1)
-        for s in (-0.45, 0.45):
-            b = a + s + (rnd.random() - 0.5) * 0.3; L = 2.1 + rnd.random() * 1.0
-            end = grow(knee, (math.cos(b) * L, math.sin(b) * L, 4.35 + rnd.random() * 0.3), 0.04, 0.5); ends.append(V[end])
-            c = b + (rnd.random() - 0.5) * 1.2
-            V.append((V[end][0] + math.cos(c) * 0.8, V[end][1] + math.sin(c) * 0.8, V[end][2] + 0.25)); E.append((end, len(V) - 1)); R.append(0.022)
-    me = bpy.data.meshes.new(name + 'Skel'); me.from_pydata(V, E, []); o = bpy.data.objects.new(name + 'Skel', me); col.objects.link(o)
-    sk = o.modifiers.new('Skin', 'SKIN'); sv = me.skin_vertices[0].data
-    for i, r in enumerate(R): sv[i].radius = (r, r)
-    sv[0].use_root = True; sk.branch_smoothing = 0.6
-    bark = baked(o, [('SUBSURF', {'levels': 2, 'render_levels': 2}), ('DECIMATE', {'ratio': 1.0})])
-    ratio = min(1.0, bark_tris / max(1, sum(len(p.vertices) - 2 for p in bark.polygons)))
-    t = bpy.data.objects.new('tmp', bark); col.objects.link(t); bark = baked(t, [('DECIMATE', {'ratio': ratio})])
+class Skeleton:   # branching lines with a thickness at every point, for the Skin modifier
+    def __init__(s, rnd, root_r): s.rnd = rnd; s.V = [(0, 0, -0.35)]; s.E = []; s.R = [root_r]
+    def grow(s, parent, p, r, kink=0.3):   # a crooked limb: a jittered midpoint, then the end; returns the end's index
+        q = s.V[parent]; m = tuple((q[i] + p[i]) / 2 + (s.rnd.random() - 0.5) * kink * (0.4 if i == 2 else 1) for i in range(3))
+        s.V.append(m); s.E.append((parent, len(s.V) - 1)); s.R.append((s.R[parent] + r) / 2)
+        s.V.append(p); s.E.append((len(s.V) - 2, len(s.V) - 1)); s.R.append(r); return len(s.V) - 1
+
+def decimated(me, tris):
+    n0 = sum(len(p.vertices) - 2 for p in me.polygons)
+    t = bpy.data.objects.new('tmp', me); col.objects.link(t); return baked(t, [('DECIMATE', {'ratio': min(1.0, tris / max(1, n0))})])
+
+def skin_trunk(name, sk, tris, top):
+    me = bpy.data.meshes.new(name + 'Skel'); me.from_pydata(sk.V, sk.E, []); o = bpy.data.objects.new(name + 'Skel', me); col.objects.link(o)
+    md = o.modifiers.new('Skin', 'SKIN'); sv = me.skin_vertices[0].data   # radii must be set on this same modifier: adding another resets them
+    for i, r in enumerate(sk.R): sv[i].radius = (r, r)
+    sv[0].use_root = True; md.branch_smoothing = 0.6
+    bark = decimated(baked(o, [('SUBSURF', {'levels': 2, 'render_levels': 2})]), tris)
     def bark_shade(v, what):
-        p = v.co
-        if what == 'move': return v.normal * noise.noise((p.x * 9, p.y * 9, p.z * 1.3)) * 0.035   # vertical bark ridges
-        return (0.5 + 0.5 * min(1, max(0, p.z / 4.5))) * (0.82 + 0.18 * noise.noise((p.x * 9, p.y * 9, p.z * 1.3)))
-    finish(name + 'Trunk', bark, bark_shade)
-    # canopy: flattened metaball ellipsoids round each bough end and scattered over the umbrella, fused into one mass
-    mb = bpy.data.metaballs.new(name + 'MB'); mb.resolution = 0.12; mb.threshold = 0.6
-    spots = [(e[0] + math.cos(a) * d, e[1] + math.sin(a) * d) for e in ends for a, d in [(rnd.random() * math.tau, rnd.random() * 1.0) for _ in range(4)]]
-    spots += [(math.cos(a) * d, math.sin(a) * d) for a, d in [(rnd.random() * math.tau, rnd.random() ** 0.6 * 3.2) for _ in range(30)]]
-    for (x, y) in spots:
-        el = mb.elements.new(type='ELLIPSOID'); d = math.hypot(x, y)
-        el.co = (x, y, 4.85 - d * 0.09 + rnd.random() * 0.2); el.radius = 0.75 + rnd.random() * 0.3
-        el.size_x = el.size_y = 0.95 + rnd.random() * 0.3; el.size_z = 0.38 + rnd.random() * 0.1
+        p = v.co; ridge = noise.noise((p.x * 9, p.y * 9, p.z * 1.3))
+        if what == 'move': return v.normal * ridge * 0.035   # vertical bark ridges
+        return (0.5 + 0.5 * min(1, max(0, p.z / top))) * (0.82 + 0.18 * ridge)
+    finish(name, bark, bark_shade)
+
+def blob_canopy(name, balls, tris, res=0.12, rough=1.0):
+    """balls: (x, y, z, radius, flatten) in Blender axes. Fused as one metaball mass, roughened with layered noise"""
+    mb = bpy.data.metaballs.new(name + 'MB'); mb.resolution = res; mb.threshold = 0.6
+    for (x, y, z, r, fl) in balls:
+        el = mb.elements.new(type='ELLIPSOID'); el.co = (x, y, z); el.radius = r; el.size_x = el.size_y = 1.0; el.size_z = fl
     mo = bpy.data.objects.new(name + 'MB', mb); col.objects.link(mo)
-    leaves = baked(mo, [])
-    bpy.data.metaballs.remove(mb)
-    n0 = sum(len(p.vertices) - 2 for p in leaves.polygons)
-    t = bpy.data.objects.new('tmp', leaves); col.objects.link(t); leaves = baked(t, [('DECIMATE', {'ratio': min(1.0, leaf_tris / max(1, n0))})])
+    leaves = decimated(baked(mo, []), tris); bpy.data.metaballs.remove(mb)
     zs = [v.co.z for v in leaves.vertices]; lo, hi = min(zs), max(zs)
     def leaf_shade(v, what):
         p = v.co; f = noise.fractal((p.x * 0.9, p.y * 0.9, p.z * 0.9), 0.6, 2.0, 3); g = noise.noise((p.x * 3.2, p.y * 3.2, p.z * 3.2)); h5 = noise.noise((p.x * 7, p.y * 7, p.z * 7))
-        if what == 'move': return v.normal * (f * 0.22 + g * 0.08 + h5 * 0.04) * (1 if v.normal.z > -0.3 else 0.4)   # lumpy top, calmer flat underside
+        if what == 'move': return v.normal * (f * 0.22 + g * 0.08 + h5 * 0.04) * rough * (1 if v.normal.z > -0.3 else 0.4)   # lumpy top, calmer underside
         up = 0.5 + 0.5 * v.normal.z; h = (p.z - lo) / max(1e-6, hi - lo)
         return (0.28 + 0.72 * up * (0.55 + 0.45 * h)) * (0.85 + 0.15 * g) * (0.9 + 0.1 * f)
-    finish(name + 'Leaves', leaves, leaf_shade)
+    finish(name, leaves, leaf_shade)
+
+def acacia_sculpt(name, seed):
+    rnd = random.Random(seed); sk = Skeleton(rnd, 0.32); ends = []
+    fork = sk.grow(0, (0.08, 0, 1.4), 0.2, 0.15)
+    for k in range(3):   # three leaning limbs, each splitting into two boughs with a short twig each
+        a = k / 3 * math.tau + rnd.random() * 0.5; d = 1.0 + rnd.random() * 0.4
+        knee = sk.grow(fork, (math.cos(a) * d, math.sin(a) * d, 2.9 + rnd.random() * 0.4), 0.1)
+        for s in (-0.45, 0.45):
+            b = a + s + (rnd.random() - 0.5) * 0.3; L = 2.1 + rnd.random() * 1.0
+            end = sk.grow(knee, (math.cos(b) * L, math.sin(b) * L, 4.35 + rnd.random() * 0.3), 0.04, 0.5); ends.append(sk.V[end])
+            c = b + (rnd.random() - 0.5) * 1.2; e = sk.V[end]
+            sk.V.append((e[0] + math.cos(c) * 0.8, e[1] + math.sin(c) * 0.8, e[2] + 0.25)); sk.E.append((end, len(sk.V) - 1)); sk.R.append(0.022)
+    skin_trunk(name + 'Trunk', sk, 900, 4.5)
+    spots = [(e[0] + math.cos(a) * d, e[1] + math.sin(a) * d) for e in ends for a, d in [(rnd.random() * math.tau, rnd.random() * 1.0) for _ in range(4)]]
+    spots += [(math.cos(a) * d, math.sin(a) * d) for a, d in [(rnd.random() * math.tau, rnd.random() ** 0.6 * 3.2) for _ in range(30)]]
+    # flattened ellipsoids: a thin umbrella. Metaball size_z is relative to the radius, so ~0.4 flattens it
+    blob_canopy(name + 'Leaves', [(x, y, 4.85 - math.hypot(x, y) * 0.09 + rnd.random() * 0.2, 0.75 + rnd.random() * 0.3, 0.38 + rnd.random() * 0.1) for x, y in spots], 3000)
 acacia_sculpt('Acacia', 4)
+
+def broadleaf_sculpt(name, seed):
+    """a rounded deciduous tree: a straight-ish trunk that splits into five rising limbs under a domed crown of fused clumps"""
+    rnd = random.Random(seed); sk = Skeleton(rnd, 0.36); ends = []
+    fork = sk.grow(0, (0.05, 0.05, 2.0), 0.24, 0.12)
+    for k in range(5):
+        a = k / 5 * math.tau + rnd.random() * 0.6; d = 0.9 + rnd.random() * 0.8
+        knee = sk.grow(fork, (math.cos(a) * d * 0.55, math.sin(a) * d * 0.55, 3.5 + rnd.random() * 0.5), 0.12, 0.3)
+        end = sk.grow(knee, (math.cos(a) * d * 1.3, math.sin(a) * d * 1.3, 4.6 + rnd.random() * 0.9), 0.05, 0.4); ends.append(sk.V[end])
+    skin_trunk(name + 'Trunk', sk, 900, 5.0)
+    balls = [(e[0], e[1], e[2] + 0.2, 0.8, 0.9) for e in ends] + [(0, 0, 4.9, 1.4, 0.9), (0, 0, 5.8, 1.3, 0.9)]   # a core to hide the limbs
+    for _ in range(34):   # smaller clumps over a dome shell, so the outline is lumpy rather than one smooth slab
+        a = rnd.random() * math.tau; u = rnd.random() * 1.15 - 0.25; s = math.sqrt(max(0, 1 - u * u))
+        balls.append((math.cos(a) * s * 2.4, math.sin(a) * s * 2.4, 5.0 + u * 1.5, 0.55 + rnd.random() * 0.3, 0.9))
+    blob_canopy(name + 'Leaves', balls, 3400, 0.1, 1.2)
+
+def bush_sculpt(name, seed):
+    rnd = random.Random(seed); balls = [(0, 0, 0.35, 0.8, 0.75)]
+    for _ in range(9):
+        a = rnd.random() * math.tau; d = 0.5 + rnd.random() * 0.6
+        balls.append((math.cos(a) * d, math.sin(a) * d, 0.2 + rnd.random() * 0.35, 0.5 + rnd.random() * 0.25, 0.8))
+    blob_canopy(name, balls, 900, 0.09, 0.6)
+broadleaf_sculpt('Broadleaf', 3)
+bush_sculpt('Bush', 6)
+
 grass('Grass', 18, 5, 0.9, 0.26, 0.26)
-bush('Bush', 6)
+
 rock('Rock', 7)
 
 # ---------- canyon ----------
