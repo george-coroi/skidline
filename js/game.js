@@ -230,10 +230,10 @@ composer.addPass(new RenderPass(scene,camera));
 const gtao=new GTAOPass(scene,camera,innerWidth,innerHeight); gtao.blendIntensity=0.85;
 gtao.updateGtaoMaterial({radius:1.6,distanceExponent:1.4,thickness:0.8,scale:1.0,samples:12});   // smaller radius and thickness: thin things like spectators no longer get a dark wedge cut into them composer.addPass(gtao);
 const bloom=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),0.22,0.5,0.95); composer.addPass(bloom);
-// speed blur: past ~50 km/h the frame streaks outward from a point just above the car, stronger towards the edges; the car stays sharp
+// speed vignette: past ~50 km/h the outer edge of the frame softens a little and darkens slightly; the middle of the screen stays sharp
 const speedBlur=new ShaderPass({uniforms:{tDiffuse:{value:null},uStr:{value:0}},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader:'uniform sampler2D tDiffuse;uniform float uStr;varying vec2 vUv;void main(){vec4 c=texture2D(tDiffuse,vUv);if(uStr<=0.){gl_FragColor=c;return;}'+
-  'vec2 d=vUv-vec2(.5,.42);float m=smoothstep(.18,.62,length(d*vec2(1.6,1.)));vec4 a=c;for(int i=1;i<10;i++)a+=texture2D(tDiffuse,vUv-d*uStr*m*float(i)/9.);gl_FragColor=a/10.;}'});
+  'vec2 d=vUv-vec2(.5,.45);float m=smoothstep(.42,.85,length(d*vec2(1.5,1.)));vec4 a=c;for(int i=1;i<6;i++)a+=texture2D(tDiffuse,vUv-d*uStr*m*float(i)/5.);a/=6.;a.rgb*=1.-m*uStr*4.;gl_FragColor=a;}'});
 composer.addPass(speedBlur);
 composer.addPass(new OutputPass());
 // final grade, so the whole frame reads as one look: gentle contrast curve, warm highlights, cool shadows, soft vignette
@@ -1292,7 +1292,7 @@ function frame(now){
     // if the computer can't keep up while racing, drop to low quality once rather than stutter
     slow=state==='race'&&fps<40?slow+1:0; if(slow>=6&&quality==='high'&&!autoDropped){autoDropped=true;setQuality('low');say('Graphics set to LOW for smoothness · Q to change',3)}}
   const inp=readInput(), H=1/120;
-  windU.value=now/1000; animateCrowd(now/1000); animateBirds(now/1000); animateSnow(now/1000); speedBlur.uniforms.uStr.value=state==='race'?clamp((Math.hypot(car.vx,car.vz)-14)/30,0,1)*0.045:0;
+  windU.value=now/1000; animateCrowd(now/1000); animateBirds(now/1000); animateSnow(now/1000); speedBlur.uniforms.uStr.value=state==='race'?clamp((Math.hypot(car.vx,car.vz)-14)/30,0,1)*0.022:0;
   if(state==='race'||state==='done'){
     let simDt=dt;
     if(state==='done'&&race.outro>0){simDt=dt*0.3;race.outro-=dt;if(race.outro<=0)showResults()}   // slow motion over the line
