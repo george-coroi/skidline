@@ -68,26 +68,27 @@ def conifer(name, tiers, n, seed, trunk_h, trunk_r, snow=False):
     trunk(name + 'Trunk', trunk_h, trunk_r, seed)
 
 # ---------- trunks: a root flare at the base, bark ridges, optional branches ----------
+def tube(m, rnd, p0, p1, r0, r1, rings, flare=0.0, seed=0, sides=9):
+    start = len(m.v)
+    for j in range(rings + 1):
+        t = j / rings; c = [p0[q] + (p1[q] - p0[q]) * t for q in range(3)]; rr = r0 + (r1 - r0) * t
+        fl = flare * max(0, 1 - t * 4) ** 2   # roots spread only in the bottom quarter
+        for i in range(sides):
+            a = i / sides * math.tau
+            w = rr * (1 + fl * (0.6 + 0.4 * math.cos(a * 4 + seed))) * (0.93 + rnd.random() * 0.14)
+            m.add((c[0] + math.cos(a) * w, c[1], c[2] + math.sin(a) * w), (0.45 + 0.55 * t) * (0.85 + 0.15 * (i % 2)))
+    for j in range(rings):
+        for i in range(sides):
+            a0 = start + j * sides + i; a1 = start + j * sides + (i + 1) % sides
+            m.f.append((a0, a1, a1 + sides, a0 + sides))
+
 def trunk(name, h, r, seed, branches=()):
-    rnd = random.Random(seed); m = Mesh(); sides = 9
-    def tube(p0, p1, r0, r1, rings, flare=0.0):
-        start = len(m.v)
-        for j in range(rings + 1):
-            t = j / rings; c = [p0[q] + (p1[q] - p0[q]) * t for q in range(3)]; rr = r0 + (r1 - r0) * t
-            fl = flare * max(0, 1 - t * 4) ** 2   # roots spread only in the bottom quarter
-            for i in range(sides):
-                a = i / sides * math.tau
-                w = rr * (1 + fl * (0.6 + 0.4 * math.cos(a * 4 + seed))) * (0.93 + rnd.random() * 0.14)
-                m.add((c[0] + math.cos(a) * w, c[1], c[2] + math.sin(a) * w), (0.45 + 0.55 * t) * (0.85 + 0.15 * (i % 2)))
-        for j in range(rings):
-            for i in range(sides):
-                a0 = start + j * sides + i; a1 = start + j * sides + (i + 1) % sides
-                m.f.append((a0, a1, a1 + sides, a0 + sides))
-    tube((0, -0.35, 0), (0, h, 0), r * 1.2, r * 0.3, 6, 1.1)
+    rnd = random.Random(seed); m = Mesh()
+    tube(m, rnd, (0, -0.35, 0), (0, h, 0), r * 1.2, r * 0.3, 6, 1.1, seed)
     for (x, y, z) in branches:
         mid = (x * 0.55, y * 0.82, z * 0.55)
-        tube((x * 0.1, y * 0.5, z * 0.1), mid, r * 0.6, r * 0.38, 2)
-        tube(mid, (x, y, z), r * 0.38, r * 0.16, 2)
+        tube(m, rnd, (x * 0.1, y * 0.5, z * 0.1), mid, r * 0.6, r * 0.38, 2)
+        tube(m, rnd, mid, (x, y, z), r * 0.38, r * 0.16, 2)
     make(name, m.v, m.f, m.k)
 
 # ---------- leafy crowns ----------
@@ -176,11 +177,36 @@ conifer('Spruce', [(2.0, 2.2, 1.6), (1.8, 2.0, 2.7), (1.55, 1.9, 3.8), (1.35, 1.
 # broadleaf: a forked trunk under a crown made of many overlapping leaf clumps
 rb = random.Random(3)
 broadleaf('Broadleaf', crown_clumps(rb, 0, 4.6, 0, 2.1, 1.5, 13, 1.05), 3, 3.6, 0.3, [(1.2, 4.0, 0.4), (-1.1, 3.9, -0.5), (0.1, 4.4, 1.0), (-0.3, 4.2, -1.1)])
-# acacia: the dry-country tree for Canyon, flat layered pads of leaves on a forking trunk
-ra = random.Random(4)
-pads = [(0.3, 4.75, 0, 2.3, 0.45, 2.1)] + [(math.cos(a) * d, 4.45 + ra.random() * 0.55, math.sin(a) * d, 1.1 + ra.random() * 0.5, 0.38, 1.0 + ra.random() * 0.5)
-        for a, d in [(k * 0.9 + ra.random() * 0.4, 1.3 + ra.random() * 1.0) for k in range(8)]]
-broadleaf('Acacia', pads, 4, 2.4, 0.24, [(1.7, 4.3, 0.6), (-1.5, 4.2, -0.4), (0.4, 4.5, -1.2), (0.3, 4.6, 1.2), (-0.9, 4.4, 1.0)])
+# acacia: the dry-country tree for Canyon. A short trunk splits low into three leaning limbs, each forking again, holding up a
+# wide, flat umbrella of thin ragged leaf pads with gaps between them
+def pad(m, cx, cy, cz, r, rnd, n=14):
+    """a thin, ragged-edged pad of leaves: domed light top, flat dark underside"""
+    top = m.add((cx, cy + r * 0.22, cz), 1.0); bot = m.add((cx, cy - r * 0.08, cz), 0.25); mid, rim = [], []
+    for i in range(n):
+        a = i / n * math.tau + rnd.random() * 0.2; e = r * (0.6 + rnd.random() ** 0.6 * 0.55)   # uneven reach: a ragged rim of leaf sprays
+        mid.append(m.add((cx + math.cos(a) * e * 0.55, cy + r * 0.16, cz + math.sin(a) * e * 0.55), 0.85 + rnd.random() * 0.15))
+        rim.append(m.add((cx + math.cos(a) * e, cy + (rnd.random() - 0.5) * 0.12, cz + math.sin(a) * e), 0.55 + rnd.random() * 0.15))
+    for i in range(n):
+        j = (i + 1) % n; m.f += [(top, mid[j], mid[i]), (mid[i], mid[j], rim[j], rim[i]), (rim[i], rim[j], bot)]
+
+def acacia(name, seed):
+    rnd = random.Random(seed); lv = Mesh(); tr = Mesh(); fork = (0.1, 1.5, 0)
+    tube(tr, rnd, (0, -0.35, 0), fork, 0.34, 0.24, 4, 1.1, seed)
+    ends = []
+    for k in range(3):
+        a = k / 3 * math.tau + rnd.random() * 0.5; d = 1.1 + rnd.random() * 0.4
+        knee = (math.cos(a) * d, 3.0 + rnd.random() * 0.4, math.sin(a) * d)
+        tube(tr, rnd, fork, knee, 0.22, 0.15, 2)
+        for s in (-0.45, 0.45):
+            b = a + s + (rnd.random() - 0.5) * 0.3; R = 2.0 + rnd.random() * 1.1
+            end = (math.cos(b) * R, 4.45 + rnd.random() * 0.3, math.sin(b) * R)
+            tube(tr, rnd, knee, end, 0.13, 0.06, 2); ends.append(end)
+    for e in ends: pad(lv, e[0], e[1] + 0.12, e[2], 1.0 + rnd.random() * 0.35, rnd)
+    for k in range(24):   # fill the umbrella: bigger, higher pads towards the middle
+        a = rnd.random() * math.tau; d = rnd.random() ** 0.7 * 3.2
+        pad(lv, math.cos(a) * d, 4.75 - d * 0.1 + rnd.random() * 0.25, math.sin(a) * d, 1.15 - d * 0.14 + rnd.random() * 0.3, rnd)
+    make(name + 'Leaves', lv.v, lv.f, lv.k); make(name + 'Trunk', tr.v, tr.f, tr.k)
+acacia('Acacia', 4)
 grass('Grass', 18, 5, 0.9, 0.26, 0.26)
 bush('Bush', 6)
 rock('Rock', 7)
