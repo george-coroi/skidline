@@ -393,6 +393,15 @@ function buildStage(tr){
       if(prev>=0)li.push(prev,v,prev+1,prev+1,v,v+1); prev=v}}
   if(li.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(lp,3));g.setIndex(li);g.computeVertexNormals();
     const lines=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0xd9d5c8,roughness:0.75,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));lines.receiveShadow=true;stage.add(lines)}
+  // worn wheel tracks on gravel and snow: two darker bands that fade out at their edges and come and go along the road
+  const rkP=[],rkC=[],rkI=[], tcol={gravel:new THREE.Color(0x2e2418),snow:new THREE.Color(0x6f7d94)};
+  for(const o0 of[-0.95,0.95]){let prev=-1;
+    for(let j=EX;j<=EX+n;j++){const s=surf[j-EX];if(!tcol[s]){prev=-1;continue}
+      const k=0.3*(0.7+0.3*Math.sin(j*0.05+o0*3)), drift=0.25*Math.sin(j*0.013+o0), v=rkP.length/3;
+      for(const [d,al] of[[-0.32,0],[0,k],[0.32,0]]){const o=o0+drift+d;rkP.push(ex[j]+etz[j]*o,ey[j]+liftAt(o)+0.012,ez[j]-etx[j]*o);rkC.push(tcol[s].r,tcol[s].g,tcol[s].b,al)}
+      if(prev>=0)for(const q of[0,1])rkI.push(prev+q,v+q,prev+q+1,prev+q+1,v+q,v+q+1); prev=v}}
+  if(rkI.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(rkP,3));g.setAttribute('color',new THREE.Float32BufferAttribute(rkC,4));g.setIndex(rkI);g.computeVertexNormals();
+    const ruts=new THREE.Mesh(g,new THREE.MeshStandardMaterial({vertexColors:true,transparent:true,depthWrite:false,roughness:0.95,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));ruts.receiveShadow=true;stage.add(ruts)}
 
 
   // trees and rocks beside the road (solid: they go into the obstacle grid)
