@@ -416,6 +416,94 @@ log('Log', 11)
 stump('Stump', 12)
 flowers('Flower', 13)
 
+# ---------- event props: bales, posts, heads, tents (Blender axes, z up; sizes match what the game used before) ----------
+def from_bm(name, bm, shade):
+    """bmesh to an exported object; shade(co, normal) gives each vertex its grey"""
+    bm.normal_update(); me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
+    ca = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT')
+    for v in me.vertices: k = max(0.0, min(1.0, shade(v.co, v.normal))); ca.data[v.index].color = (k, k, k * 0.97, 1)
+    me.color_attributes.active_color = ca; me.materials.append(plain)
+    for p in me.polygons: p.use_smooth = True
+    o = bpy.data.objects.new(name, me); col.objects.link(o); return o
+
+def box(bm, lo, hi, bevel=0.0, segs=2, cuts=0):
+    r = bmesh.ops.create_cube(bm, size=1.0); vs = r['verts']
+    for v in vs: v.co = Vector(tuple(lo[i] + (hi[i] - lo[i]) * (v.co[i] + 0.5) for i in range(3)))
+    es = list({e for v in vs for e in v.link_edges})
+    if cuts: bmesh.ops.subdivide_edges(bm, edges=es, cuts=cuts, use_grid_fill=True); vs = list(bm.verts); es = list(bm.edges)   # only used on a fresh bmesh
+    if bevel: bmesh.ops.bevel(bm, geom=es + vs, offset=bevel, segments=segs, affect='EDGES', profile=0.5); return []   # bevel replaces the verts
+    return vs
+
+def bale(name):
+    bm = bmesh.new(); box(bm, (-0.275, -0.575, -0.21), (0.275, 0.575, 0.21), 0.06, 2, 3)
+    for v in bm.verts: v.co += v.normal * noise.noise(v.co * 18) * 0.005   # loose straw
+    for y in (-0.3, 0.3): box(bm, (-0.285, y - 0.018, -0.22), (0.285, y + 0.018, 0.22), 0.01, 1)   # twine
+    def sh(co, n):
+        if abs(abs(co.y) - 0.3) < 0.02 and (abs(co.x) > 0.27 or abs(co.z) > 0.205): return 0.38
+        return (0.78 + 0.22 * (0.5 + 0.5 * n.z)) * (0.88 + 0.12 * noise.noise((co.x * 30, co.y * 2.5, co.z * 30)))   # streaks along the bale
+    from_bm(name, bm, sh)
+
+def fence_post(name):
+    bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=True, segments=8, radius1=0.07, radius2=0.06, depth=1.3, matrix=__import__('mathutils').Matrix.Translation((0, 0, 0.65)))
+    bmesh.ops.bevel(bm, geom=[e for e in bm.edges if min(v.co.z for v in e.verts) > 1.29], offset=0.02, segments=2, affect='EDGES')
+    from_bm(name, bm, lambda co, n: (0.75 + 0.25 * min(1, co.z / 1.3)) * (0.92 + 0.08 * noise.noise((co.x * 20, co.y * 20, co.z * 2))))
+
+def marker(name):
+    """roadside delineator: tapered post, top sloping back, a dark recessed band with a reflector; the game paints the post"""
+    bm = bmesh.new(); vs = box(bm, (-0.08, -0.06, 0), (0.08, 0.06, 1.45))
+    for v in vs:
+        if v.co.z > 1: v.co.x *= 0.78; v.co.y *= 0.8; v.co.z += -0.08 if v.co.y > 0 else 0   # taper; top slopes back
+    bmesh.ops.bevel(bm, geom=list(bm.edges), offset=0.012, segments=2, affect='EDGES')
+    box(bm, (-0.066, -0.05, 1.02), (0.066, 0.05, 1.22))   # band (sits a touch proud; it is dark so reads as recessed)
+    box(bm, (-0.035, -0.054, 1.07), (0.035, -0.045, 1.17))   # reflector, on the side that faces the road
+    def sh(co, n):
+        if 1.015 < co.z < 1.225 and abs(co.y) >= 0.044 and not (abs(co.x) <= 0.036 and co.y < -0.044 and 1.065 < co.z < 1.175): return 0.06
+        if 1.015 < co.z < 1.225 and abs(co.x) > 0.06: return 0.06
+        return 0.8 + 0.2 * min(1, co.z / 1.4)
+    from_bm(name, bm, sh)
+
+def head(name):
+    bm = bmesh.new(); bmesh.ops.create_uvsphere(bm, u_segments=14, v_segments=10, radius=0.15)
+    for v in bm.verts: v.co = Vector((v.co.x * 0.92, v.co.y * 0.98, v.co.z * 1.08 - (0.02 if v.co.z < -0.05 else 0))) + Vector((0, 0, 1.55))   # taller, a jaw
+    bmesh.ops.create_icosphere(bm, subdivisions=1, radius=0.028, matrix=__import__('mathutils').Matrix.Translation((0, -0.145, 1.535)))   # nose (faces game +z)
+    for sx in (-1, 1):
+        r = bmesh.ops.create_icosphere(bm, subdivisions=1, radius=0.032, matrix=__import__('mathutils').Matrix.Translation((sx * 0.138, 0.005, 1.55)))
+        for v in r['verts']: v.co.x = sx * 0.138 + (v.co.x - sx * 0.138) * 0.5
+    from_bm(name, bm, lambda co, n: 0.82 + 0.18 * (0.5 + 0.5 * n.z))
+
+def tent(name):
+    """event gazebo: a peaked roof whose fabric sags between the corner ribs, a scalloped valance, legs with feet and braces"""
+    S = 1.6; N = 12; bm = bmesh.new(); g = {}
+    for i in range(N + 1):
+        for j in range(N + 1):
+            x = -S + 2 * S * i / N; y = -S + 2 * S * j / N; m = max(abs(x), abs(y)); o = min(abs(x), abs(y))
+            sag = 0.07 * (1 - (o / m) ** 2) * (m / S) if m > 0 else 0
+            g[i, j] = bm.verts.new((x, y, 2.4 + 0.75 * (1 - m / S) - sag))
+    for i in range(N):
+        for j in range(N): bm.faces.new((g[i, j], g[i + 1, j], g[i + 1, j + 1], g[i, j + 1]))
+    from_bm(name + 'Roof', bm, lambda co, n: 0.75 + 0.25 * min(1, (co.z - 2.4) / 0.75))
+    bm = bmesh.new(); K = 40; ring = []
+    for k in range(K):   # round the square edge
+        t = k / K * 4; side = int(t); u = t - side; c = [(-S, -S), (S, -S), (S, S), (-S, S), (-S, -S)]
+        p = (c[side][0] + (c[side + 1][0] - c[side][0]) * u, c[side][1] + (c[side + 1][1] - c[side][1]) * u)
+        drop = 0.26 + 0.05 * abs(math.sin(u * math.pi * 4))
+        ring.append((bm.verts.new((p[0], p[1], 2.42)), bm.verts.new((p[0], p[1], 2.42 - drop))))
+    for k in range(K):
+        a, b = ring[k], ring[(k + 1) % K]; bm.faces.new((a[0], b[0], b[1], a[1]))
+    from_bm(name + 'Valance', bm, lambda co, n: 0.85 + 0.15 * (co.z - 2.1) / 0.32)
+    bm = bmesh.new()
+    for lx in (-1.55, 1.55):
+        for ly in (-1.55, 1.55):
+            box(bm, (lx - 0.03, ly - 0.03, 0), (lx + 0.03, ly + 0.03, 2.42), 0.008, 1)
+            box(bm, (lx - 0.09, ly - 0.09, 0), (lx + 0.09, ly + 0.09, 0.02))   # foot plate
+            for dx, dy in ((-math.copysign(1, lx), 0), (0, -math.copysign(1, ly))):   # braces up to the roof edge
+                p0 = Vector((lx, ly, 2.0)); p1 = Vector((lx + dx * 0.45, ly + dy * 0.45, 2.4)); d = p1 - p0
+                r = bmesh.ops.create_cone(bm, cap_ends=False, segments=6, radius1=0.015, radius2=0.015, depth=d.length,
+                    matrix=__import__('mathutils').Matrix.Translation((p0 + p1) / 2) @ d.to_track_quat('Z', 'Y').to_matrix().to_4x4())
+    from_bm(name + 'Legs', bm, lambda co, n: 0.8 + 0.2 * min(1, co.z / 2.4))
+
+bale('Bale'); fence_post('FencePost'); marker('Marker'); head('Head'); tent('Tent')
+
 if OUT:
     bpy.ops.object.select_all(action='DESELECT')
     for o in col.objects: o.select_set(True)

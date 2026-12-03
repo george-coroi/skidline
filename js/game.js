@@ -246,6 +246,7 @@ function setQuality(q){quality=q;store.set('quality',q);gtao.enabled=bloom.enabl
 function resize(){renderer.setSize(innerWidth,innerHeight);composer.setPixelRatio(renderer.getPixelRatio());composer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(state==='editor')drawEditor()}
 addEventListener('resize',resize);
 const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:0.8});
+const vmat=(c,vc,two)=>new THREE.MeshStandardMaterial({color:c,vertexColors:vc,roughness:0.8,side:two?THREE.DoubleSide:THREE.FrontSide});   // for Blender props that carry baked shading
 // fine surface detail: a tiling speckle texture that multiplies the vertex colours of grass, gravel and tarmac
 function detailTexture(seed,dots,size,contrast){
   const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d'),r=rngFrom(seed);
@@ -452,7 +453,7 @@ function buildStage(tr){
       heads.push({x,y,z,s:sc,ry,ph:bodies[bodies.length-1].ph,c:new THREE.Color().setHSL(0.07,0.35+r()*0.2,0.3+r()*0.35)});
     }
   }
-  instanced(new THREE.BoxGeometry(0.14,1.3,0.14).translate(0,0.65,0),mat(0xd9d2c3),fencePosts);
+  instanced(sceneryGeo('FencePost')??new THREE.BoxGeometry(0.14,1.3,0.14).translate(0,0.65,0),vmat(0xd9d2c3,!!sceneryGeo('FencePost')),fencePosts);
   instanced(new THREE.BoxGeometry(0.06,0.12,1),mat(0xe23b3b),rails);
   // bridges: a concrete deck under the road, posts and a steel rail along both edges (solid, at deck height), and pillars down to the
   // ground, left out wherever one would stand in the road underneath
@@ -476,7 +477,7 @@ function buildStage(tr){
   instanced(new THREE.BoxGeometry(1.1,1,1.1).translate(0,0.5,0),mat(0x8d8a84),pillars);
   // people: dark trousers and a jacket (vertex colours keep the legs dark while the instance colour paints the jacket), and a head
   const person=sceneryGeo('Person')??mergeGeometries([tintGeo(new RoundedBoxGeometry(0.4,0.8,0.26,2,0.07).translate(0,0.4,0),0.16),tintGeo(new RoundedBoxGeometry(0.56,0.62,0.34,2,0.12).translate(0,1.08,0),1)]);
-  crowd={bodies,heads,bm:instanced(person,new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.85}),bodies),hm:instanced(new THREE.SphereGeometry(0.15,14,10).translate(0,1.55,0),mat(0xffffff),heads)};
+  crowd={bodies,heads,bm:instanced(person,new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.85}),bodies),hm:instanced(sceneryGeo('Head')??new THREE.SphereGeometry(0.15,14,10).translate(0,1.55,0),mat(0xffffff),heads)};
   // they hop when the car is near, so never let the renderer skip them on stale bounds
   for(const m of[crowd.bm,crowd.hm])if(m)m.frustumCulled=false;
 
@@ -607,7 +608,7 @@ function buildStage(tr){
     posts.push({x:px[i]+tz[i]*(W+1.6)*s,y:py[i]-0.5,z:pz[i]-tx[i]*(W+1.6)*s,s:1,ry:Math.atan2(tx[i],tz[i]),c:Math.abs(bend)>0.08&&Math.sign(bend)===s?red:white});
   }
   // slim delineator: the instance colour paints the post, the band near the top stays dark
-  instanced(mergeGeometries([tintGeo(new RoundedBoxGeometry(0.14,1.45,0.11,2,0.03).translate(0,0.725,0),1),tintGeo(new THREE.BoxGeometry(0.145,0.2,0.115).toNonIndexed().translate(0,1.12,0),0.06)]),
+  instanced(sceneryGeo('Marker')??mergeGeometries([tintGeo(new RoundedBoxGeometry(0.14,1.45,0.11,2,0.03).translate(0,0.725,0),1),tintGeo(new THREE.BoxGeometry(0.145,0.2,0.115).toNonIndexed().translate(0,1.12,0),0.06)]),
     new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.55}),posts);
 
   // straw bales on the outside of sharp bends that have no crowd: a classic rally sight, and they mark the corner
@@ -619,13 +620,13 @@ function buildStage(tr){
     for(let k=i-6;k<=i+6;k++){const off=W+2.7,x=px[k]+tz[k]*off*s,z=pz[k]-tx[k]*off*s;
       bales.push({x,y:groundY(x,z,1)+0.2,z,s:1,ry:Math.atan2(tx[k],tz[k])+(r()-0.5)*0.12,c:new THREE.Color(0xd6bd72).offsetHSL((r()-0.5)*0.02,0,(r()-0.5)*0.08)}); solid(x,z,0.6)}
   }
-  instanced(organic(new RoundedBoxGeometry(0.55,0.42,1.15,2,0.07),0.03,31),mat(0xffffff),bales);
+  instanced(sceneryGeo('Bale')??organic(new RoundedBoxGeometry(0.55,0.42,1.15,2,0.07),0.03,31),vmat(0xffffff,!!sceneryGeo('Bale')),bales);
   // start area: event gazebos and a row of flags, so the stage opens like an event rather than a test scene
   const at=(k,off,s)=>[px[k]+tz[k]*off*s,pz[k]-tx[k]*off*s], flagC=[0xff7a1a,0x1c1e22,0xf2eee6].map(c=>new THREE.Color(c));
   for(const [k,s,col] of[[tr.start-2,-1,0x1c1e22],[tr.start+4,-1,0xf2eee6],[tr.start+1,1,0x1c1e22]]){
     const [x,z]=at(k,W+5.5,s), g=new THREE.Group(); g.position.set(x,terrainY(x,z),z); g.rotation.y=Math.atan2(tx[k],tz[k]);
-    const parts=[[new THREE.ConeGeometry(2.25,0.75,4,1).rotateY(Math.PI/4).translate(0,2.75,0),mat(col)],[new THREE.CylinderGeometry(2.25,2.25,0.28,4,1,true).rotateY(Math.PI/4).translate(0,2.24,0),new THREE.MeshStandardMaterial({color:0xff7a1a,roughness:0.8,side:THREE.DoubleSide})]];
-    for(const lx of[-1.55,1.55])for(const lz of[-1.55,1.55])parts.push([new THREE.CylinderGeometry(0.035,0.035,2.4,6).translate(lx,1.2,lz),mat(0x9aa0a6)]);
+    const tRoof=sceneryGeo('TentRoof'), parts=tRoof?[[tRoof,vmat(col,true,true)],[sceneryGeo('TentValance'),vmat(0xff7a1a,true,true)],[sceneryGeo('TentLegs'),vmat(0x9aa0a6,true)]]:[[new THREE.ConeGeometry(2.25,0.75,4,1).rotateY(Math.PI/4).translate(0,2.75,0),mat(col)],[new THREE.CylinderGeometry(2.25,2.25,0.28,4,1,true).rotateY(Math.PI/4).translate(0,2.24,0),new THREE.MeshStandardMaterial({color:0xff7a1a,roughness:0.8,side:THREE.DoubleSide})]];
+    if(!tRoof)for(const lx of[-1.55,1.55])for(const lz of[-1.55,1.55])parts.push([new THREE.CylinderGeometry(0.035,0.035,2.4,6).translate(lx,1.2,lz),mat(0x9aa0a6)]);
     for(const [geo,m] of parts){const o=new THREE.Mesh(geo,m);o.castShadow=o.receiveShadow=true;g.add(o)}
     stage.add(g); solid(x,z,2);
   }
