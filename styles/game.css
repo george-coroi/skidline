@@ -88,3 +88,37 @@ kbd{justify-self:start;font:inherit;font-size:11px;font-weight:700;font-stretch:
 .edbar .btn.main{background:var(--accent);color:#14110d;border-color:var(--accent)}
 .edbar .sep{width:10px}
 #edInfo{position:absolute;left:16px;bottom:16px;right:16px;font-size:13px;color:var(--dim);line-height:1.6;pointer-events:none}
+/* motion: menu items settle in as a short list; buttons and swatches answer a press; the countdown punches each number;
+   on the results screen the medal stamps down onto the card and the time and ladder follow it */
+@keyframes settle{from{opacity:0;transform:translateX(-10px)}}
+@keyframes stamp{0%{opacity:0;transform:scale(1.7) rotate(-14deg);filter:blur(6px)}60%{opacity:1;filter:blur(0)}100%{transform:none}}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}}
+@keyframes punch{from{opacity:0;transform:translate(-50%,-50%) scale(1.45)}}
+.screen.on .card>*{animation:settle .5s var(--ease) both}
+.screen.on .card>:nth-child(2){animation-delay:30ms}.screen.on .card>:nth-child(3){animation-delay:60ms}.screen.on .card>:nth-child(4){animation-delay:90ms}
+.screen.on .card>:nth-child(5){animation-delay:120ms}.screen.on .card>:nth-child(6){animation-delay:150ms}.screen.on .card>:nth-child(7){animation-delay:180ms}
+.screen.on .card>:nth-child(n+8){animation-delay:210ms}
+#done.on .medal{animation:stamp .6s var(--ease) both}
+#done.on #doneTitle,#done.on #doneCode{animation:rise .45s var(--ease) .25s both}
+#done.on .big{animation:rise .5s var(--ease) .35s both}
+#done.on .list li{animation:rise .4s var(--ease) both;animation-delay:.45s}
+#done.on .list li:nth-child(2){animation-delay:.5s}#done.on .list li:nth-child(3){animation-delay:.55s}#done.on .list li:nth-child(n+4){animation-delay:.6s}
+#count.pop{animation:punch .45s var(--ease)}
+.btn:active{color:var(--accent)}
+.btn.main:active{background:#e86a10;transform:scale(.99)}
+.btn.main{transition:color .2s,background-color .2s,padding .35s var(--ease),transform .12s}
+.sw{transition:box-shadow .2s,transform .12s}
+.sw:hover:not(.on){box-shadow:inset 0 0 0 1px #0005,0 0 0 2px #0d0e0c,0 0 0 4px #f2eee655}
+.sw:active{transform:scale(.88)}
+.row input{transition:border-color .2s,background-color .2s}
+.row input:focus{background:#f2eee612}
+@media (prefers-reduced-motion:reduce){
+  .card,.screen.on .card{transform:none;transition:none}
+  .screen.on .card>*,#done.on .list li,#done.on #doneTitle,#done.on #doneCode,#done.on .big{animation:none}
+  #done.on .medal{animation:fade .3s both} #count.pop{animation:none}
+  .btn,.btn:hover,.btn.main:hover{transition:color .2s,background-color .2s}
+  .btn:hover{padding-left:2px}.btn.main:hover{padding-left:18px}.row .btn:hover{padding-left:18px}
+  .sw:active,.btn.main:active{transform:none}
+  #intro,#finishFlash{transform:none}
+}
+@keyframes fade{from{opacity:0}}
