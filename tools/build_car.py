@@ -45,7 +45,7 @@ def bevel(o, width=0.015, segs=3, angle=35):
 # each station: z, half width, bottom, shoulder height, deck height at the centre line
 def lerp(a, b, t): return a + (b - a) * t
 def deck(z):  # top of the body along its length: bonnet rises to the cowl, a flat waist under the cabin, the boot lid behind
-    pts = [(2.24, 0.75), (2.18, 0.80), (2.05, 0.825), (0.98, 0.875), (-1.70, 0.95), (-2.10, 0.94), (-2.24, 0.88)]
+    pts = [(2.24, 0.80), (2.20, 0.835), (2.05, 0.845), (0.98, 0.875), (-1.70, 0.95), (-2.16, 0.95), (-2.24, 0.91)]   # a flat bonnet and boot with square ends
     for (za, ya), (zb, yb) in zip(pts, pts[1:]):
         if zb <= z <= za: return lerp(ya, yb, (za - z) / (za - zb))
     return pts[-1][1]
@@ -54,8 +54,8 @@ def half_width(z):   # box flares front and rear, slimmer doors between, with sl
     elif z >= 0.62: base = lerp(0.875, 0.95, (z - 0.62) / 0.18)
     elif z <= -0.62: base = lerp(0.875, 0.95, (-0.62 - z) / 0.24)
     else: base = 0.875
-    if z > 2.12: base = lerp(0.95, 0.82, (z - 2.12) / 0.12)     # rounded nose corners
-    if z < -2.12: base = lerp(0.95, 0.84, (-2.12 - z) / 0.12)
+    if z > 2.16: base = lerp(0.95, 0.91, (z - 2.16) / 0.08)     # nearly square nose corners
+    if z < -2.16: base = lerp(0.95, 0.91, (-2.16 - z) / 0.08)
     return base
 def bottom(z):
     return 0.30 if -2.12 < z < 2.12 else lerp(0.30, 0.38, (abs(z) - 2.12) / 0.12)
@@ -63,7 +63,7 @@ def bottom(z):
 stations = [2.24, 2.22, 2.18, 2.12, 2.0, 1.75, 1.5, 1.33, 1.1, 0.9, 0.80, 0.70, 0.62, 0.3, 0.0, -0.3, -0.62, -0.74, -0.86, -1.1, -1.33, -1.6, -1.70, -1.9, -2.05, -2.12, -2.18, -2.22, -2.24]
 def section(z):
     hw, b, top = half_width(z), bottom(z), deck(z); sh = top - 0.025
-    half = [(0, b), (hw - 0.05, b), (hw, b + 0.06), (hw, sh - 0.035), (hw - 0.025, sh), (hw * 0.55, top - 0.004)]
+    half = [(0, b), (hw - 0.04, b), (hw, b + 0.04), (hw, sh - 0.012), (hw - 0.012, sh), (hw * 0.55, top - 0.002)]   # upright sides, a crisp shoulder
     ring = half + [(0, top)] + [(-x, y) for x, y in reversed(half[1:])]   # right side, crown, left side back down
     return [G(x, y, z) for x, y in ring]
 
@@ -83,7 +83,7 @@ for zc in (1.33, -1.33):
     m = body.modifiers.new('Arch', 'BOOLEAN'); m.object = cut; m.operation = 'DIFFERENCE'; m.solver = 'EXACT'
     if hasattr(m, 'material_mode'): m.material_mode = 'TRANSFER'
     cut.hide_set(True); cut.hide_render = True
-bevel(body, 0.018, 3, 30)
+bevel(body, 0.01, 2, 30)
 
 # panel gaps cut into the body (after the bevel, so the gaps stay crisp): door shut lines, bonnet and boot lid outlines
 def slab(name, w, length, thick, at, pitch=0.0, m='Black', yaw=0.0):
@@ -110,8 +110,8 @@ if hasattr(m, 'material_mode'): m.material_mode = 'TRANSFER'
 gaps.hide_set(True); gaps.hide_render = True
 
 # ---------- glasshouse: upright screen, flat roof, long rear window; sides lean in ----------
-def cw(y): return 0.80 - (y - 0.885) * 0.42           # half width of the cabin at height y (tumblehome)
-prof = [(0.98, 0.875), (0.20, 1.34), (-0.45, 1.35), (-0.82, 1.36), (-1.70, 0.95)]   # (z, y) along the top
+def cw(y): return 0.80 - (y - 0.885) * 0.24           # half width of the cabin at height y (slight tumblehome: boxy cabin)
+prof = [(0.98, 0.875), (0.30, 1.34), (-0.45, 1.35), (-0.92, 1.36), (-1.52, 0.95)]   # a more upright screen and rear window (notchback)   # (z, y) along the top
 base_b = lambda z: lerp(0.875, 0.95, (0.98 - z) / 2.68)
 bm = bmesh.new()
 top = [[bm.verts.new(G(s * cw(y), y, z)) for s in (1, -1)] for z, y in prof]
@@ -136,7 +136,7 @@ for key, thick in (('frontR', 0.045), ('frontL', 0.045), ('quarterR', 0.10), ('q
     bmesh.ops.inset_individual(bm, faces=[side[key]], thickness=thick, depth=-0.006)
     side[key].material_index = 1
 cab = new_obj('Cabin', bm, ['Paint', 'Glass', 'White'])
-bevel(cab, 0.012, 2, 25)
+bevel(cab, 0.007, 2, 25)
 
 # ---------- trim and details ----------
 def box(name, w, h, d, at, m, r=0.02, segs=2):
@@ -181,13 +181,13 @@ for s in (1, -1):
         z = 1.31 + k * 0.07; slab('Louvre', 0.28, 0.02, 0.012, (s * 0.38, deck(z) + 0.006, z), bon + 0.35, 'Paint')
     cyl('BonnetPin', 0.022, 0.02, (s * 0.6, deck(2.0) - 0.004, 2.0), 'Chrome', 'y')
 # windscreen: a dark sun strip along the top and two wipers resting at the bottom
-scr = math.atan2(1.34 - 0.875, 0.98 - 0.20); nrm = (math.cos(scr), math.sin(scr))   # screen tilt; its outward normal in (y, z)
-at = lambda t, off: (0.875 + (1.34 - 0.875) * t + nrm[0] * off, 0.98 - (0.98 - 0.20) * t + nrm[1] * off)
-y, z = at(0.86, 0.004); slab('SunStrip', 1.12, 0.15, 0.006, (0, y, z), scr, 'Black')
+scr = math.atan2(1.34 - 0.875, 0.98 - 0.30); nrm = (math.cos(scr), math.sin(scr))   # screen tilt; its outward normal in (y, z)
+at = lambda t, off: (0.875 + (1.34 - 0.875) * t + nrm[0] * off, 0.98 - (0.98 - 0.30) * t + nrm[1] * off)
+y, z = at(0.86, 0.004); slab('SunStrip', 2 * cw(1.28) - 0.12, 0.15, 0.006, (0, y, z), scr, 'Black')
 for x in (0.28, -0.22):
     y, z = at(0.07, 0.012); slab('Wiper', 0.5, 0.014, 0.012, (x, y, z), scr, 'Black', 0.12)
 # roof: chrome drip rails and an aerial
-for s in (1, -1): box('Drip', 0.016, 0.016, 1.05, (s * 0.612, 1.335, -0.31), 'Chrome', 0.004)
+for s in (1, -1): box('Drip', 0.016, 0.016, 1.05, (s * (cw(1.335) + 0.004), 1.335, -0.31), 'Chrome', 0.004)
 cyl('AerialBase', 0.02, 0.03, (-0.45, 1.37, -0.72), 'Black', 'y'); cyl('Aerial', 0.005, 0.75, (-0.45, 1.74, -0.72), 'Black', 'y', 8)
 # sides: mirrors with glass, door handles, sills, a fuel cap, mud flaps behind every wheel, black lips round the arches
 for s in (1, -1):
