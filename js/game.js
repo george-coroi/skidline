@@ -876,15 +876,19 @@ function collide(){
 
 // ---------- dust ----------
 function puffTexture(){const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),gr=g.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,'#fff');gr.addColorStop(0.5,'#ffffff88');gr.addColorStop(1,'#fff0');g.fillStyle=gr;g.fillRect(0,0,64,64);return new THREE.CanvasTexture(c)}
-const DUST=500, dPos=new Float32Array(DUST*3).fill(-9999), dCol=new Float32Array(DUST*3), dVel=new Float32Array(DUST*3), dLife=new Float32Array(DUST);
-const dGeo=new THREE.BufferGeometry(); dGeo.setAttribute('position',new THREE.BufferAttribute(dPos,3)); dGeo.setAttribute('color',new THREE.BufferAttribute(dCol,3));
-const dust=new THREE.Points(dGeo,new THREE.PointsMaterial({size:1.6,map:puffTexture(),vertexColors:true,transparent:true,opacity:0.5,depthWrite:false})); dust.frustumCulled=false; scene.add(dust);
+const DUST=500, dPos=new Float32Array(DUST*3).fill(-9999), dCol=new Float32Array(DUST*3), dVel=new Float32Array(DUST*3), dLife=new Float32Array(DUST), dMax=new Float32Array(DUST), dL=new Float32Array(DUST);
+const dGeo=new THREE.BufferGeometry(); dGeo.setAttribute('position',new THREE.BufferAttribute(dPos,3)); dGeo.setAttribute('color',new THREE.BufferAttribute(dCol,3)); dGeo.setAttribute('aL',new THREE.BufferAttribute(dL,1));
+const dustMat=new THREE.PointsMaterial({size:1.5,map:puffTexture(),vertexColors:true,transparent:true,opacity:0.6,depthWrite:false});
+// each puff billows out and fades as it ages (aL = life left, 1 to 0), instead of staying one size and vanishing
+dustMat.onBeforeCompile=s=>{s.vertexShader='attribute float aL;varying float vL;\n'+s.vertexShader.replace('gl_PointSize = size;','vL=aL;gl_PointSize=size*(0.7+(1.-aL)*2.8);');
+  s.fragmentShader='varying float vL;\n'+s.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.a*=vL;')};
+const dust=new THREE.Points(dGeo,dustMat); dust.frustumCulled=false; scene.add(dust);
 let dNext=0, dAcc=0, sAcc=0, puddles=[]; const tmpC=new THREE.Color(), WATER=new THREE.Color(0xcfe2ee);
 const dustColour=()=>tmpC.set(car.surf==='off'?track.biome.ground:SURF[car.surf].dust);
 function puff(x,y,z,vx,vy,vz,col,life){
   const k=dNext, v=0.85+Math.random()*0.3; dNext=(dNext+1)%DUST;
   dPos[k*3]=x; dPos[k*3+1]=y; dPos[k*3+2]=z; dVel[k*3]=vx; dVel[k*3+1]=vy; dVel[k*3+2]=vz;
-  dLife[k]=life; dCol[k*3]=col.r*v; dCol[k*3+1]=col.g*v; dCol[k*3+2]=col.b*v;
+  dLife[k]=dMax[k]=life; dCol[k*3]=col.r*v; dCol[k*3+1]=col.g*v; dCol[k*3+2]=col.b*v;
 }
 function updateDust(dt){
   const slip=Math.abs(car.vr), spd=Math.abs(car.vf), loose=car.surf!=='tarmac', fx=Math.sin(car.h),fz=Math.cos(car.h);
@@ -899,11 +903,11 @@ function updateDust(dt){
   mud=clamp(mud+((loose&&spd>5&&!car.air?0.012:0)+(car.puddle&&spd>4?0.35:0))*dt,0,1);
   mudMat.opacity=mud*0.85;
   for(let k=0;k<DUST;k++){ if(dLife[k]<=0)continue; dLife[k]-=dt;
-    if(dLife[k]<=0){dPos[k*3+1]=-9999;continue}
+    if(dLife[k]<=0){dPos[k*3+1]=-9999;dL[k]=0;continue} dL[k]=dLife[k]/dMax[k];
     for(let a=0;a<3;a++){dPos[k*3+a]+=dVel[k*3+a]*dt; dVel[k*3+a]*=1-1.8*dt}
     dVel[k*3+1]-=4*dt;   // a little gravity so spray arcs down
   }
-  dGeo.attributes.position.needsUpdate=true; dGeo.attributes.color.needsUpdate=true;
+  dGeo.attributes.position.needsUpdate=true; dGeo.attributes.color.needsUpdate=true; dGeo.attributes.aL.needsUpdate=true;
 }
 
 // ---------- skid marks (ring buffer of dark quads under the rear wheels) ----------
