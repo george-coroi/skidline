@@ -201,10 +201,12 @@ def acacia(name, seed):
             b = a + s + (rnd.random() - 0.5) * 0.3; R = 2.0 + rnd.random() * 1.1
             end = (math.cos(b) * R, 4.45 + rnd.random() * 0.3, math.sin(b) * R)
             tube(tr, rnd, knee, end, 0.13, 0.06, 2); ends.append(end)
-    for e in ends: pad(lv, e[0], e[1] + 0.12, e[2], 1.0 + rnd.random() * 0.35, rnd)
-    for k in range(24):   # fill the umbrella: bigger, higher pads towards the middle
-        a = rnd.random() * math.tau; d = rnd.random() ** 0.7 * 3.2
-        pad(lv, math.cos(a) * d, 4.75 - d * 0.1 + rnd.random() * 0.25, math.sin(a) * d, 1.15 - d * 0.14 + rnd.random() * 0.3, rnd)
+    # the umbrella: a thin, bumpy layer of small flattened leaf clumps, packed round each branch end and filling the disc
+    spots = [(e[0] + math.cos(a) * d, e[2] + math.sin(a) * d) for e in ends for a, d in [(rnd.random() * math.tau, rnd.random() * 1.1) for _ in range(5)]]
+    spots += [(math.cos(a) * d, math.sin(a) * d) for a, d in [(rnd.random() * math.tau, rnd.random() ** 0.6 * 3.3) for _ in range(26)]]
+    for (x, z) in spots:
+        d = math.hypot(x, z); w = 0.55 + rnd.random() * 0.35
+        blob(lv, x, 4.85 - d * 0.09 + rnd.random() * 0.22, z, w, 0.26 + rnd.random() * 0.1, w * (0.8 + rnd.random() * 0.4), rnd, 7, 4)
     make(name + 'Leaves', lv.v, lv.f, lv.k); make(name + 'Trunk', tr.v, tr.f, tr.k)
 acacia('Acacia', 4)
 grass('Grass', 18, 5, 0.9, 0.26, 0.26)

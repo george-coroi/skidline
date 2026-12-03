@@ -24,7 +24,7 @@ const BIOMES = [
   // sky = horizon/fog colour, top = sky overhead, low/hi = ground in valleys/on rises, rock = steep slopes, hills = far silhouettes
   {name:'Forest', sky:0xc9dbe0, top:0x6f9fcf, ground:0x5d7a3a, low:0x4b6c34, hi:0x9aa955, rock:0x7d7466, tuft:0x7a9a3c, hills:0x8fa9b3, tree:0x3a6835, blob:false, surfs:['gravel','gravel','tarmac']},
   {name:'Alpine', sky:0xdfe8ee, top:0x86acd6, ground:0xdde6eb, low:0xc2cfd9, hi:0xf6f9fb, rock:0x6f7479, tuft:null, hills:0xb4c4d2, tree:0x2c4a3a, blob:false, surfs:['snow','snow','gravel']},
-  {name:'Canyon', sky:0xf3d2a8, top:0x7aa6cf, ground:0xc98d52, low:0xa9693b, hi:0xe2b16f, rock:0x9a5535, tuft:0xb5a55a, hills:0xd49a72, tree:0x7b8a3c, blob:true, surfs:['gravel','gravel','tarmac']},
+  {name:'Canyon', sky:0xf3d2a8, top:0x7aa6cf, ground:0xc98d52, low:0xa9693b, hi:0xe2b16f, rock:0x9a5535, tuft:0xb5a55a, hills:0xd49a72, tree:0x6f7d3e, blob:true, surfs:['gravel','gravel','tarmac']},
 ];
 const COLOURS = ['#ff7a1a','#2f7de1','#e23b3b','#f2c230','#f4efe6'];
 const MEDALS = [['GOLD',24],['SILVER',20],['BRONZE',16]];   // average speed in m/s needed
@@ -499,7 +499,7 @@ function buildStage(tr){
   const blobCrown=(r0,y,seed)=>organic(new THREE.IcosahedronGeometry(r0,3),0.12,seed).translate(0,y,0);
   const B=n=>sceneryGeo(n+'Leaves','soft'), T=n=>sceneryGeo(n+'Trunk');
   if(biome.blob){
-    if(scenery){instanced(B('Acacia'),leaf(0.03),kindA);instanced(T('Acacia'),bark(0x8a6a4c),kindA)}else{
+    if(scenery){instanced(B('Acacia'),leaf(0.03),kindA);instanced(T('Acacia'),bark(0xa08a72),kindA)}else{
     instanced(shadeByHeight(mergeGeometries([blobCrown(2.2,3.4,1),blobCrown(1.5,4.5,2).translate(1.1,0,0.3),blobCrown(1.3,4.0,3).translate(-1,0,-0.4)]),1.5,5.5),leaf(0.03),kindA);
     instanced(trunk(0.25,0.38,2.4),bark(0x6a4a34),kindA)}
     kindB.forEach(t=>t.c=shade(0x5f8a4c,0.06));   // cactus: a trunk and two arms with rounded tops
