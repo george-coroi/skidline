@@ -305,9 +305,12 @@ function buildStage(tr){
   const SG=16, sg=new Map(); for(let k=0;k<M;k++){const key=Math.floor(ex[k]/SG)+','+Math.floor(ez[k]/SG);if(!sg.has(key))sg.set(key,[]);sg.get(key).push(k)}
   const cell=6, nx=Math.ceil((x1-x0)/cell), nz=Math.ceil((z1-z0)/cell), NX=nx+1, hs=new Float32Array(NX*(nz+1)), ds=new Float32Array(NX*(nz+1));
   for(let j=0;j<=nz;j++)for(let i=0;i<=nx;i++){
-    const x=x0+i*cell,z=z0+j*cell; let best=1e18,bk=0;
-    for(let k=0;k<M;k+=3){const dx=x-ex[k],dz=z-ez[k],d=dx*dx+dz*dz;if(d<best){best=d;bk=k}}
-    ds[j*NX+i]=Math.sqrt(best); let h=heightAt(x,z,ey[bk],ds[j*NX+i])-(ds[j*NX+i]<W+3?0.6:0);   // tuck the ground under the road and its verge, so the edge meets the ground on the steep part of the bank (a shallow meeting zig-zagged along the 6 m grid on bends)
+    const x=x0+i*cell,z=z0+j*cell; let best=1e18,bk=0,sw=0,sy=0;
+    for(let k=0;k<M;k+=3){const dx=x-ex[k],dz=z-ez[k],d=dx*dx+dz*dz,w=1/(d*d+1);sw+=w;sy+=w*ey[k];if(d<best){best=d;bk=k}}
+    // away from the road, follow a distance-weighted blend of road heights rather than the single nearest point:
+    // halfway between two parts of the road at different heights the nearest point flips, which left a jagged cliff
+    const dd=Math.sqrt(best), f=clamp((dd-W-8)/30,0,1);
+    ds[j*NX+i]=dd; let h=heightAt(x,z,ey[bk]+(sy/sw-ey[bk])*f,dd)-(dd<W+3?0.6:0);   // tuck the ground under the road and its verge, so the edge meets the ground on the steep part of the bank (a shallow meeting zig-zagged along the 6 m grid on bends)
     // where roads cross or pass close (editor tracks), the ground must also stay below every other road part near this point,
     // with a bank sloping up from its edge; otherwise the higher road's ground buries the lower road
     const gx=Math.floor(x/SG),gz=Math.floor(z/SG);
