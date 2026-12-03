@@ -228,7 +228,8 @@ function placeSun(x,y,z){
 const composer=new EffectComposer(renderer,new THREE.WebGLRenderTarget(innerWidth,innerHeight,{type:THREE.HalfFloatType,samples:4}));
 composer.addPass(new RenderPass(scene,camera));
 const gtao=new GTAOPass(scene,camera,innerWidth,innerHeight); gtao.blendIntensity=0.85;
-gtao.updateGtaoMaterial({radius:1.6,distanceExponent:1.4,thickness:0.8,scale:1.0,samples:12});   // smaller radius and thickness: thin things like spectators no longer get a dark wedge cut into them composer.addPass(gtao);
+gtao.updateGtaoMaterial({radius:1.6,distanceExponent:1.4,thickness:0.8,scale:1.0,samples:12});   // smaller radius and thickness: thin things like spectators no longer get a dark wedge cut into them
+composer.addPass(gtao);
 const bloom=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),0.22,0.5,0.95); composer.addPass(bloom);
 // speed vignette: past ~50 km/h the outer edge of the frame softens a little and darkens slightly; the middle of the screen stays sharp
 const speedBlur=new ShaderPass({uniforms:{tDiffuse:{value:null},uStr:{value:0}},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
