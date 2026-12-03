@@ -158,7 +158,7 @@ function minGap(p){
 const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
 renderer.setPixelRatio(Math.min(devicePixelRatio,1.5)); renderer.setSize(innerWidth,innerHeight);   // 2x pixel ratio was the biggest GPU cost
 renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
-renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.18;
+renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.18; let snowOn=false;
 document.body.prepend(renderer.domElement);
 const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,0.5,1200);
 // golden hour: a low, warm sun for long shadows, and a cool sky fill so the shade stays blue rather than grey
@@ -285,7 +285,7 @@ function buildStage(tr){
   const horizon=new THREE.Color(biome.sky).lerp(GOLD,0.3);   // warm haze at the horizon; fog uses the same colour so they meet cleanly
   scene.background=horizon.clone(); scene.fog=new THREE.Fog(horizon,120,560);
   skyMat.uniforms.top.value.set(biome.top); skyMat.uniforms.bottom.value.copy(horizon); makeHills(biome,r,horizon);
-  hemi.groundColor.set(biome.low); updateEnvironment(); renderer.toneMappingExposure=biome.name==='Alpine'?0.98:1.18;   // snow is bright already: less exposure keeps its shading instead of clipping to white
+  hemi.groundColor.set(biome.low); updateEnvironment(); renderer.toneMappingExposure=biome.name==='Alpine'?0.98:1.18; snowOn=biome.name==='Alpine';   // snow is bright already: less exposure keeps its shading instead of clipping to white
   const ground=new THREE.Color(biome.ground), lowC=new THREE.Color(biome.low), hiC=new THREE.Color(biome.hi), rockC=new THREE.Color(biome.rock), tmpCol=new THREE.Color(), dryC=hiC.clone().lerp(new THREE.Color(0xb9a46a),0.55);
 
   // road: one smooth strip with shared vertices; colours across give verges, worn edges, two darker wheel ruts and a lighter crown
@@ -679,6 +679,16 @@ function animateBirds(t){
   flock.forEach((b,i)=>{const a=t*b.sp+b.ph; bP.set(flockC.x+Math.cos(a)*b.r,flockC.y+b.h+Math.sin(t*0.4+b.ph)*3,flockC.z+Math.sin(a)*b.r);
     bQ.setFromEuler(bE.set(0,-a+(b.sp>0?0:Math.PI),Math.sin(t*0.7+b.ph)*0.3)); bS.set(2.6,Math.sin(t*7+b.ph*3)*2.6,2.6);   // flap by squashing the wings through level
     birds.setMatrixAt(i,bM.compose(bP,bQ,bS))}); birds.instanceMatrix.needsUpdate=true;
+}
+// light snowfall on Alpine stages: flakes fixed in the world drift down and sway, wrapped into a box between the camera and the car
+const SNOWN=1400, snowP=new Float32Array(SNOWN*3), flakes=[...Array(SNOWN)].map(()=>[Math.random()*70,Math.random()*36,Math.random()*70,Math.random()*6.3,0.7+Math.random()*0.6]);
+const snowGeo=new THREE.BufferGeometry(); snowGeo.setAttribute('position',new THREE.BufferAttribute(snowP,3));
+const snowPts=new THREE.Points(snowGeo,new THREE.PointsMaterial({color:0xffffff,size:0.3,map:puffTexture(),transparent:true,opacity:0.9,depthWrite:false})); snowPts.frustumCulled=false; snowPts.visible=false; scene.add(snowPts);
+const wrap=(v,m)=>((v%m)+m)%m-m/2, snowC=new THREE.Vector3();
+function animateSnow(t){
+  snowPts.visible=snowOn; if(!snowOn)return; snowC.set(car.x,car.y,car.z).lerp(camera.position,0.45);
+  flakes.forEach((f,i)=>{snowP[i*3]=snowC.x+wrap(f[0]+Math.sin(t*0.6+f[3])*0.7-snowC.x,70); snowP[i*3+1]=snowC.y+wrap(f[1]-t*1.1*f[4]-snowC.y,36); snowP[i*3+2]=snowC.z+wrap(f[2]+Math.cos(t*0.5+f[3])*0.7-snowC.z,70)});
+  snowGeo.attributes.position.needsUpdate=true;
 }
 function animateCrowd(t){   // people near the car jump up and down
   if(!crowd)return;
@@ -1270,7 +1280,7 @@ function frame(now){
     // if the computer can't keep up while racing, drop to low quality once rather than stutter
     slow=state==='race'&&fps<40?slow+1:0; if(slow>=6&&quality==='high'&&!autoDropped){autoDropped=true;setQuality('low');say('Graphics set to LOW for smoothness · Q to change',3)}}
   const inp=readInput(), H=1/120;
-  windU.value=now/1000; animateCrowd(now/1000); animateBirds(now/1000);
+  windU.value=now/1000; animateCrowd(now/1000); animateBirds(now/1000); animateSnow(now/1000);
   if(state==='race'||state==='done'){
     let simDt=dt;
     if(state==='done'&&race.outro>0){simDt=dt*0.3;race.outro-=dt;if(race.outro<=0)showResults()}   // slow motion over the line
