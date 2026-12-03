@@ -765,7 +765,7 @@ function numberTexture(plate){   // plate: the white door panel; without it, jus
   const add=(geo,m,x=0,y=0,z=0,p=body)=>{const o=new THREE.Mesh(geo,m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;p.add(o);return o};
   const rbox=(w,h,d,r=0.05)=>new RoundedBoxGeometry(w,h,d,3,Math.min(r,w/2-0.001,h/2-0.001,d/2-0.001));
   const black=new THREE.MeshStandardMaterial({color:0x17181b,roughness:0.6}), white=new THREE.MeshPhysicalMaterial({color:0xf2eee6,roughness:0.3,clearcoat:1,clearcoatRoughness:0.08});
-  const glass=new THREE.MeshPhysicalMaterial({color:0x0d1318,roughness:0.04,metalness:0.2,clearcoat:1,clearcoatRoughness:0.02});
+  const glass=new THREE.MeshPhysicalMaterial({color:0x0d1318,roughness:0.04,metalness:0.2,clearcoat:1,clearcoatRoughness:0.02,transparent:true,opacity:0.62});   // tinted, so the crew and cage show through
   const chrome=new THREE.MeshStandardMaterial({color:0xc4c8cc,metalness:1,roughness:0.22}), lamp=new THREE.MeshBasicMaterial({color:0xfff4d6});
   const doorMat=new THREE.MeshStandardMaterial({map:numberTexture(true),transparent:true,roughness:0.4});
   // early-80s box-flared rally coupé, modelled on the Audi Quattro (no badges): about 4.4 m long; body 1.72 m wide, 1.9 m over the flares.

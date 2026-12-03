@@ -125,17 +125,18 @@ side = {}
 for k, s in ((0, 'R'), (1, 'L')):
     side['front' + s] = bm.faces.new((top[0][k], top[1][k], top[2][k], bb[k]))
     side['quarter' + s] = bm.faces.new((bb[k], top[2][k], top[3][k], top[4][k]))
-bm.faces.new((top[0][0], bb[0], top[4][0], top[4][1], bb[1], top[0][1]))   # floor, hidden inside the body
+floor = bm.faces.new((top[0][0], bb[0], top[4][0], top[4][1], bb[1], top[0][1]))   # floor: dark, it shows through the tinted glass
 bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 for f in bm.faces: f.material_index = 0   # paint
 faces['roof1'].material_index = faces['roof2'].material_index = 2   # white roof carries the number
+floor.material_index = 3
 for key, thick in (('screen', 0.05), ('rear', 0.06)):
     r = bmesh.ops.inset_individual(bm, faces=[faces[key]], thickness=thick, depth=-0.004)
     faces[key].material_index = 1
 for key, thick in (('frontR', 0.045), ('frontL', 0.045), ('quarterR', 0.10), ('quarterL', 0.10)):   # broad C pillar
     bmesh.ops.inset_individual(bm, faces=[side[key]], thickness=thick, depth=-0.006)
     side[key].material_index = 1
-cab = new_obj('Cabin', bm, ['Paint', 'Glass', 'White'])
+cab = new_obj('Cabin', bm, ['Paint', 'Glass', 'White', 'Black'])
 bevel(cab, 0.007, 2, 25)
 
 # ---------- trim and details ----------
@@ -222,6 +223,38 @@ for x in (-0.47, -0.16, 0.16, 0.47):
     box('PodCross', 0.17, 0.008, 0.008, (x, 0.91, 1.978), 'Chrome', 0.002)
 cyl('Exhaust', 0.055, 0.22, (0.6, 0.3, -2.27), 'Chrome', 'z', 16)
 cyl('ExhaustHole', 0.04, 0.01, (0.6, 0.3, -2.381), 'Black', 'z', 16)
+
+# ---------- interior, seen through the tinted glass: seats, a crew in helmets, a roll cage, the dashboard and wheel ----------
+from mathutils import Vector
+def tube(name, p0, p1, r, m):
+    a, b = Vector(G(*p0)), Vector(G(*p1)); d = b - a
+    bpy.ops.mesh.primitive_cylinder_add(radius=r, depth=d.length, vertices=10, location=(a + b) / 2, rotation=d.to_track_quat('Z', 'Y').to_euler())
+    o = bpy.context.active_object; o.name = name; o.data.materials.append(M[m]); bpy.ops.object.shade_smooth()
+    for c in o.users_collection: c.objects.unlink(o)
+    col.objects.link(o); return o
+def ball(name, r, at, m, sz=(1, 1, 1)):
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=r, segments=16, ring_count=10, location=G(*at)); o = bpy.context.active_object; o.name = name
+    o.scale = (sz[0], sz[2], sz[1]); bpy.ops.object.transform_apply(scale=True)
+    o.data.materials.append(M[m]); bpy.ops.object.shade_smooth()
+    for c in o.users_collection: c.objects.unlink(o)
+    col.objects.link(o); return o
+box('Dash', 1.36, 0.1, 0.22, (0, 0.97, 0.72), 'Black', 0.02)
+box('Floor', 1.5, 0.02, 2.3, (0, 0.965, -0.4), 'Black', 0)   # covers the painted body deck under the glass
+for s, who in ((1, 'Driver'), (-1, 'CoDriver')):   # +x is the car's left: driver on the left
+    x = s * 0.36
+    box(who + 'SeatBack', 0.44, 0.38, 0.1, (x, 1.06, -0.5), 'Black', 0.04)
+    box(who + 'Body', 0.36, 0.22, 0.24, (x, 1.0, -0.32), 'Red', 0.06)
+    ball(who + 'Helmet', 0.1, (x, 1.2, -0.3), 'White', (1, 1.05, 1.08))
+    box(who + 'Visor', 0.13, 0.05, 0.02, (x, 1.2, -0.2), 'Glass', 0.01)
+bpy.ops.mesh.primitive_torus_add(major_radius=0.12, minor_radius=0.014, major_segments=24, minor_segments=8, location=G(0.36, 1.07, 0.5), rotation=(math.radians(60), 0, 0))
+o = bpy.context.active_object; o.name = 'Wheel'; o.data.materials.append(M['Black'])
+for c in o.users_collection: c.objects.unlink(o)
+col.objects.link(o)
+for sx in (1, -1):   # cage: main hoop behind the seats, bars along the roof to the screen pillars
+    tube('CageHoop', (sx * 0.62, 0.88, -0.66), (sx * 0.6, 1.3, -0.66), 0.022, 'White')
+    tube('CageRoof', (sx * 0.6, 1.3, -0.66), (sx * 0.6, 1.3, 0.28), 0.022, 'White')
+tube('CageTop', (0.6, 1.3, -0.66), (-0.6, 1.3, -0.66), 0.022, 'White')
+tube('CageDiag', (0.6, 1.3, -0.66), (-0.62, 0.9, -0.66), 0.02, 'White')
 
 # ---------- export ----------
 if OUT:
