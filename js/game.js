@@ -285,7 +285,7 @@ function buildStage(tr){
   const horizon=new THREE.Color(biome.sky).lerp(GOLD,0.3);   // warm haze at the horizon; fog uses the same colour so they meet cleanly
   scene.background=horizon.clone(); scene.fog=new THREE.Fog(horizon,120,560);
   skyMat.uniforms.top.value.set(biome.top); skyMat.uniforms.bottom.value.copy(horizon); makeHills(biome,r,horizon);
-  hemi.groundColor.set(biome.low); updateEnvironment();
+  hemi.groundColor.set(biome.low); updateEnvironment(); renderer.toneMappingExposure=biome.name==='Alpine'?0.98:1.18;   // snow is bright already: less exposure keeps its shading instead of clipping to white
   const ground=new THREE.Color(biome.ground), lowC=new THREE.Color(biome.low), hiC=new THREE.Color(biome.hi), rockC=new THREE.Color(biome.rock), tmpCol=new THREE.Color(), dryC=hiC.clone().lerp(new THREE.Color(0xb9a46a),0.55);
 
   // road: one smooth strip with shared vertices; colours across give verges, worn edges, two darker wheel ruts and a lighter crown
