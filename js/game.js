@@ -655,6 +655,16 @@ function chevronTexture(right){   // three orange chevrons on black, pointing ri
   const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return signCache[key]=t;
 }
 let crowd=null; const crowdDummy=new THREE.Object3D();
+// a few birds circling high over the stage ahead; when the car leaves them behind they move on ahead again
+const birdGeo=new THREE.BufferGeometry(); birdGeo.setAttribute('position',new THREE.Float32BufferAttribute([0,0,0.18, -0.65,0.22,-0.05, 0,0,-0.12, 0,0,0.18, 0,0,-0.12, 0.65,0.22,-0.05],3));
+const birds=new THREE.InstancedMesh(birdGeo,new THREE.MeshBasicMaterial({color:0x2b2a28,side:THREE.DoubleSide}),9); birds.frustumCulled=false; scene.add(birds);
+const flock=[...Array(9)].map((_,i)=>({r:14+i*3.1%17,h:34+i*7%15,sp:(0.22+i%3*0.05)*(i%4?1:-1),ph:i*2.3})), flockC=new THREE.Vector3(1e9,0,0), bM=new THREE.Matrix4(), bQ=new THREE.Quaternion(), bS=new THREE.Vector3(), bP=new THREE.Vector3(), bE=new THREE.Euler();
+function animateBirds(t){
+  if(flockC.distanceTo(camera.position)>320)flockC.set(car.x+Math.sin(car.h)*150,car.y,car.z+Math.cos(car.h)*150);
+  flock.forEach((b,i)=>{const a=t*b.sp+b.ph; bP.set(flockC.x+Math.cos(a)*b.r,flockC.y+b.h+Math.sin(t*0.4+b.ph)*3,flockC.z+Math.sin(a)*b.r);
+    bQ.setFromEuler(bE.set(0,-a+(b.sp>0?0:Math.PI),Math.sin(t*0.7+b.ph)*0.3)); bS.set(2.6,Math.sin(t*7+b.ph*3)*2.6,2.6);   // flap by squashing the wings through level
+    birds.setMatrixAt(i,bM.compose(bP,bQ,bS))}); birds.instanceMatrix.needsUpdate=true;
+}
 function animateCrowd(t){   // people near the car jump up and down
   if(!crowd)return;
   for(const [list,m] of[[crowd.bodies,crowd.bm],[crowd.heads,crowd.hm]]){
@@ -1245,7 +1255,7 @@ function frame(now){
     // if the computer can't keep up while racing, drop to low quality once rather than stutter
     slow=state==='race'&&fps<40?slow+1:0; if(slow>=6&&quality==='high'&&!autoDropped){autoDropped=true;setQuality('low');say('Graphics set to LOW for smoothness · Q to change',3)}}
   const inp=readInput(), H=1/120;
-  windU.value=now/1000; animateCrowd(now/1000);
+  windU.value=now/1000; animateCrowd(now/1000); animateBirds(now/1000);
   if(state==='race'||state==='done'){
     let simDt=dt;
     if(state==='done'&&race.outro>0){simDt=dt*0.3;race.outro-=dt;if(race.outro<=0)showResults()}   // slow motion over the line
