@@ -112,6 +112,19 @@ function makeTrack(code){
       if(loop)for(let k=i+40;k<N;k++)py[k]+=D*Math.min(1,(k-i-40)/160);
       features.push({i,type:'drop'}) }
   }
+  if(custom){
+    const up=new Float32Array(N), down=new Float32Array(N), SEP=7, R=50;
+    for(let i=0;i<N;i++)for(let j=i+70;j<N;j++){
+      if(Math.hypot(px[i]-px[j],pz[i]-pz[j])>=2*W+2)continue;
+      const dy=py[j]-py[i]; if(Math.abs(dy)>=SEP)continue;
+      if(dy>=0)up[j]=Math.max(up[j],SEP-dy); else down[j]=Math.max(down[j],SEP+dy);   // the smaller move: over the top or underneath
+    }
+    const add=new Float32Array(N);
+    for(const [arr,sg] of [[up,1],[down,-1]]){const m=new Float32Array(N);
+      for(let j=0;j<N;j++)if(arr[j]>0)for(let k=Math.max(0,j-R);k<=Math.min(N-1,j+R);k++){const t=1-Math.abs(k-j)/R;m[k]=Math.max(m[k],arr[j]*t*t*(3-2*t))}
+      for(let k=0;k<N;k++)add[k]+=sg*m[k]}
+    for(let k=0;k<N;k++)py[k]+=add[k];
+  }
   const hill=(x,z)=>4.5*Math.sin(x*.021+ph[3])*Math.sin(z*.019+ph[4])+2.2*Math.sin(x*.063+z*.041+ph[5])+1.2*Math.sin(z*.13+x*.02)+5;
   const heightAt=(x,z,yn,d)=>{let k=clamp((d-W-8)/30,0,1);k=k*k*(3-2*k);return yn-0.2+k*(hill(x,z)+(d-W)*0.03)};   // ground beside the road sits just below it, so the road is not on a bank
   const cps=[0.2,0.4,0.6,0.8].map(f=>Math.floor(n*f)), start=6, finish=loop?n-4:n-8, dist=(finish-start)*STEP;
@@ -135,6 +148,9 @@ function minGap(p){
   const e=makeTrack(encodeCustom(1,[[0,0,1],[0,200,1],[100,400,2],[100,600,2]]));
   console.assert(e&&e.biome.name==='Alpine'&&e.surf[5]==='tarmac'&&e.surf[e.n-5]==='snow','custom track wrong');
   console.assert(['A','B','C','D'].some(c=>makeTrack(c).features.length>0),'no jumps or drops generated');
+  {const f8=makeTrack(encodeCustom(0,[[0,0,0],[150,150,0],[300,0,0],[150,-150,0],[0,0,0],[-150,150,0],[-300,0,0],[-150,-150,0],[-20,-20,0]]));let worst=99;
+   for(let i=0;i<=f8.n;i++)for(let j=i+70;j<=f8.n;j++)if(Math.hypot(f8.px[i]-f8.px[j],f8.pz[i]-f8.pz[j])<2*W+2)worst=Math.min(worst,Math.abs(f8.py[i]-f8.py[j]));
+   console.assert(worst>=6.5,'crossing roads too close in height: '+worst)}
   console.assert(makeTrack('E.notvalid')===null&&makeTrack(encodeCustom(0,[[0,0,0],[0,50,0],[0,90,0]]))===null,'bad custom accepted');
 }
 
@@ -269,44 +285,22 @@ function buildStage(tr){
   // so the stage never starts or stops at a cut edge
   const EX=tr.loop?0:90, M=n+1+EX*2, ex=new Float32Array(M), ey=new Float32Array(M), ez=new Float32Array(M), etx=new Float32Array(M), etz=new Float32Array(M);
   for(let j=0;j<M;j++){const c=clamp(j-EX,0,n), d=(j-EX-c)*STEP; ex[j]=px[c]+tx[c]*d; ez[j]=pz[c]+tz[c]*d; ey[j]=py[c]; etx[j]=tx[c]; etz[j]=tz[c]}
-  const A=across.length, rp=[],rc=[],ru=[],ri=[], vergeC=new THREE.Color(), grassEdge=lowC.clone().lerp(hiC,0.2);
-  // on a bend tighter than the strip is wide, the inside points would cross over each other and the surface folds and flickers;
-  // limit how far out they go on the inside to just short of the bend's centre, so the inside of a hairpin fills in as one surface
-  const rawR=new Float32Array(M), side=new Int8Array(M), lim=new Float32Array(M);
-  for(let j=0;j<M;j++){const a=clamp(j-3,0,M-1),b=clamp(j+3,0,M-1),cr=etx[a]*etz[b]-etz[a]*etx[b],ang=Math.acos(clamp(etx[a]*etx[b]+etz[a]*etz[b],-1,1));
-    rawR[j]=(b-a)*STEP/Math.max(ang,1e-6); side[j]=cr<0?1:-1}
-  for(let j=0;j<M;j++){let r=1e9;for(let o=-6;o<=6;o++)r=Math.min(r,rawR[clamp(j+o,0,M-1)]);lim[j]=0.7*r}
-  // then check every quad: any that still flipped over gets its inside points pulled in further, until none do
-  const OX=(j,a)=>{const o=across[a]*side[j]>lim[j]?side[j]*lim[j]:across[a];return [ex[j]+etz[j]*o,ez[j]-etx[j]*o]};
-  for(let it=0;it<40;it++){let bad=false;
-    for(let j=0;j<M-1;j++)for(let a=0;a<A-1;a++){const [x0,z0]=OX(j,a),[x1,z1]=OX(j+1,a),[x2,z2]=OX(j,a+1),[x3,z3]=OX(j+1,a+1);
-      if((z1-z0)*(x2-x0)-(x1-x0)*(z2-z0)<-1e-4||(z1-z2)*(x3-x2)-(x1-x2)*(z3-z2)<-1e-4){lim[j]*=0.8;lim[j+1]*=0.8;bad=true;break}}
-    if(!bad)break}
-  for(let j=0;j<M;j++){
-    const base=new THREE.Color(SURF[surf[clamp(j-EX,0,n)]].col), f=1+0.03*Math.sin(j*0.045)+0.02*Math.sin(j*0.17);
-    const beyond=Math.max(EX-j,j-EX-n,0)*STEP, fade=clamp((beyond-110)/60,0,1);
-    for(let a=0;a<A;a++){
-      const [vx,vz]=OX(j,a);
-      rp.push(vx,ey[j]+lift[a]-fade*0.9,vz); ru.push(across[a]/4,j*STEP/5);
-      const c=(shadeA[a]>0?base.clone().multiplyScalar(shadeA[a]*f):shadeA[a]<0?vergeC.copy(base).multiplyScalar(0.8).lerp(grassEdge,0.5):vergeC.copy(grassEdge)).lerp(grassEdge,fade);
-      rc.push(c.r,c.g,c.b);
-      if(j<M-1&&a<A-1){const q=j*A+a;ri.push(q,q+A,q+1,q+1,q+A,q+A+1)}
-    }
-  }
-  const roadGeo=new THREE.BufferGeometry(); roadGeo.setAttribute('position',new THREE.Float32BufferAttribute(rp,3)); roadGeo.setAttribute('color',new THREE.Float32BufferAttribute(rc,3));
-  roadGeo.setAttribute('uv',new THREE.Float32BufferAttribute(ru,2)); roadGeo.setIndex(ri); roadGeo.computeVertexNormals();
-  const road=new THREE.Mesh(roadGeo,new THREE.MeshStandardMaterial({vertexColors:true,map:gravelTex,roughness:0.88})); road.receiveShadow=true; stage.add(road);
-
   // terrain grid, heights follow the nearest bit of road
   let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;
   for(let j=0;j<M;j++){x0=Math.min(x0,ex[j]);x1=Math.max(x1,ex[j]);z0=Math.min(z0,ez[j]);z1=Math.max(z1,ez[j])}
   x0-=200;x1+=200;z0-=200;z1+=200;
   // terrain: a smooth indexed grid (shared vertices, smooth normals); heights follow the nearest bit of road
+  const SG=16, sg=new Map(); for(let k=0;k<M;k++){const key=Math.floor(ex[k]/SG)+','+Math.floor(ez[k]/SG);if(!sg.has(key))sg.set(key,[]);sg.get(key).push(k)}
   const cell=6, nx=Math.ceil((x1-x0)/cell), nz=Math.ceil((z1-z0)/cell), NX=nx+1, hs=new Float32Array(NX*(nz+1)), ds=new Float32Array(NX*(nz+1));
   for(let j=0;j<=nz;j++)for(let i=0;i<=nx;i++){
     const x=x0+i*cell,z=z0+j*cell; let best=1e18,bk=0;
     for(let k=0;k<M;k+=3){const dx=x-ex[k],dz=z-ez[k],d=dx*dx+dz*dz;if(d<best){best=d;bk=k}}
-    ds[j*NX+i]=Math.sqrt(best); hs[j*NX+i]=heightAt(x,z,ey[bk],ds[j*NX+i])-(ds[j*NX+i]<W+1?0.6:0);   // tuck the ground under the road
+    ds[j*NX+i]=Math.sqrt(best); let h=heightAt(x,z,ey[bk],ds[j*NX+i])-(ds[j*NX+i]<W+3?0.6:0);   // tuck the ground under the road and its verge, so the edge meets the ground on the steep part of the bank (a shallow meeting zig-zagged along the 6 m grid on bends)
+    // where roads cross or pass close (editor tracks), the ground must also stay below every other road part near this point,
+    // with a bank sloping up from its edge; otherwise the higher road's ground buries the lower road
+    const gx=Math.floor(x/SG),gz=Math.floor(z/SG);
+    for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)for(const k of sg.get((gx+a)+','+(gz+b))||[]){const d=Math.hypot(x-ex[k],z-ez[k]);if(d<W+16)h=Math.min(h,ey[k]-0.6+Math.max(0,d-W-1)*0.8)}
+    hs[j*NX+i]=h;
   }
   const tp=new Float32Array(NX*(nz+1)*3), tc=new Float32Array(NX*(nz+1)*3), tu=new Float32Array(NX*(nz+1)*2), ti=[];
   const H=(i,j)=>hs[clamp(j,0,nz)*NX+clamp(i,0,nx)];
@@ -334,6 +328,44 @@ function buildStage(tr){
     return fx+fz<=1?h00+fx*(h10-h00)+fz*(h01-h00):h11+(1-fx)*(h01-h11)+(1-fz)*(h10-h11)};
   // lowest ground under a footprint of radius R: on a slope an object set at its centre height leaves its downhill side in the air
   const groundY=(x,z,R)=>{let y=terrainY(x,z);for(let a=0;a<8;a++)y=Math.min(y,terrainY(x+R*Math.cos(a*0.785),z+R*Math.sin(a*0.785)));return y};
+  tr.groundY=terrainY;   // the car uses the drawn ground off the road, so it can't sink into a hill or float over a dip
+  const A=across.length, rp=[],rc=[],ru=[],ri=[], vergeC=new THREE.Color(), grassEdge=lowC.clone().lerp(hiC,0.2);
+  // on a bend tighter than the strip is wide, the inside points would cross over each other and the surface folds and flickers;
+  // limit how far out they go on the inside to just short of the bend's centre, so the inside of a hairpin fills in as one surface
+  // how high each bit of road is above the ground under it: above 2.2 m it is a bridge, drawn with a thin concrete edge instead of a grass bank,
+  // and its verges stop at the rails
+  const clr=new Float32Array(M); for(let j=0;j<M;j++)clr[j]=ey[j]-terrainY(ex[j],ez[j]);
+  const bridge=new Uint8Array(M); for(let j=0;j<M;j++){let c=1e9;for(let o=-4;o<=4;o++)c=Math.min(c,clr[clamp(j+o,0,M-1)]);bridge[j]=c>2.2?1:0}
+  const rawR=new Float32Array(M), side=new Int8Array(M), lim=new Float32Array(M);
+  for(let j=0;j<M;j++){const a=clamp(j-3,0,M-1),b=clamp(j+3,0,M-1),cr=etx[a]*etz[b]-etz[a]*etx[b],ang=Math.acos(clamp(etx[a]*etx[b]+etz[a]*etz[b],-1,1));
+    rawR[j]=(b-a)*STEP/Math.max(ang,1e-6); side[j]=cr<0?1:-1}
+  for(let j=0;j<M;j++){let r=1e9;for(let o=-6;o<=6;o++)r=Math.min(r,rawR[clamp(j+o,0,M-1)]);lim[j]=0.7*r}
+  // then check every quad: any that still flipped over gets its inside points pulled in further, until none do
+  const OX=(j,a)=>{let o=across[a]*side[j]>lim[j]?side[j]*lim[j]:across[a];if(bridge[j])o=clamp(o,-W-1.2,W+1.2);return [ex[j]+etz[j]*o,ez[j]-etx[j]*o]};
+  for(let it=0;it<40;it++){let bad=false;
+    for(let j=0;j<M-1;j++)for(let a=0;a<A-1;a++){const [x0,z0]=OX(j,a),[x1,z1]=OX(j+1,a),[x2,z2]=OX(j,a+1),[x3,z3]=OX(j+1,a+1);
+      if((z1-z0)*(x2-x0)-(x1-x0)*(z2-z0)<-1e-4||(z1-z2)*(x3-x2)-(x1-x2)*(z3-z2)<-1e-4){lim[j]*=0.8;lim[j+1]*=0.8;bad=true;break}}
+    if(!bad)break}
+  // the loop above pulls in single samples, which left a saw-tooth edge; spread each pull-in over its neighbours (pulling in further never re-folds)
+  {const l2=lim.slice();for(let j=0;j<M;j++){let m=1e9;for(let o=-6;o<=6;o++)m=Math.min(m,l2[clamp(j+o,0,M-1)]+Math.abs(o)*0.35);lim[j]=m}}
+  const concrete=new THREE.Color(0x8d8a84);
+  for(let j=0;j<M;j++){
+    const base=new THREE.Color(SURF[surf[clamp(j-EX,0,n)]].col), f=1+0.03*Math.sin(j*0.045)+0.02*Math.sin(j*0.17);
+    const beyond=Math.max(EX-j,j-EX-n,0)*STEP, fade=clamp((beyond-110)/60,0,1);
+    for(let a=0;a<A;a++){
+      const [vx,vz]=OX(j,a);
+      // on the inside of a tight bend the outer rows are pulled in to the same point; giving them the bank's 3 m drop there stood a dark wall up through the road
+      const pinched=across[a]*side[j]>lim[j], edge=a===0||a===A-1, lf=bridge[j]&&edge?-0.7:pinched?Math.max(lift[a],-0.15):lift[a];
+      rp.push(vx,ey[j]+lf-fade*0.9,vz); ru.push(across[a]/4,j*STEP/5);
+      const c=bridge[j]&&shadeA[a]<=0?vergeC.copy(concrete):(shadeA[a]>0?base.clone().multiplyScalar(shadeA[a]*f):shadeA[a]<0?vergeC.copy(base).multiplyScalar(0.8).lerp(grassEdge,0.5):vergeC.copy(grassEdge)).lerp(grassEdge,fade);
+      rc.push(c.r,c.g,c.b);
+      if(j<M-1&&a<A-1){const q=j*A+a;ri.push(q,q+A,q+1,q+1,q+A,q+A+1)}
+    }
+  }
+  const roadGeo=new THREE.BufferGeometry(); roadGeo.setAttribute('position',new THREE.Float32BufferAttribute(rp,3)); roadGeo.setAttribute('color',new THREE.Float32BufferAttribute(rc,3));
+  roadGeo.setAttribute('uv',new THREE.Float32BufferAttribute(ru,2)); roadGeo.setIndex(ri); roadGeo.computeVertexNormals();
+  const road=new THREE.Mesh(roadGeo,new THREE.MeshStandardMaterial({vertexColors:true,map:gravelTex,roughness:0.88})); road.receiveShadow=true; stage.add(road);
+
 
   // trees and rocks beside the road (solid: they go into the obstacle grid)
   const zones=[{x:px[tr.start],z:pz[tr.start],r:24}];   // crowd areas and the start (menu showroom), kept clear of trees
@@ -356,7 +388,7 @@ function buildStage(tr){
   // instances can carry their own colour (t.c), which gives each tree and tuft a slightly different shade
   const instanced=(geo,material,list,cast=true)=>{if(!list.length)return null;const m=new THREE.InstancedMesh(geo,material,list.length);m.castShadow=cast;m.receiveShadow=true;list.forEach((t,i)=>{dummy.position.set(t.x,t.y,t.z);dummy.rotation.set(t.rx||0,t.ry,0);dummy.scale.set(t.sx??t.s,t.sy??t.s,t.sz??t.s);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);if(t.c)m.setColorAt(i,t.c)});stage.add(m);return m};
   const shade=(hex,amt)=>new THREE.Color(hex).offsetHSL((r()-0.5)*0.04,(r()-0.5)*0.1,(r()-0.5)*amt);
-  const solid=(x,z,rad)=>{const k=Math.floor(x/10)+','+Math.floor(z/10);if(!obstacles.has(k))obstacles.set(k,[]);obstacles.get(k).push({x,z,r:rad})};
+  const solid=(x,z,rad,y)=>{const k=Math.floor(x/10)+','+Math.floor(z/10);if(!obstacles.has(k))obstacles.set(k,[]);obstacles.get(k).push({x,z,r:rad,y})};
   // crowds and fences on the outside of sharp bends and beside every jump or drop
   const spots=[{i:tr.start+16,s:1},...tr.features.map(f=>({i:f.i,s:r()<0.5?-1:1}))];   // spectators just after the start, then at every jump and drop
   for(let i=tr.start+40;i<tr.finish-20;i++){const b=tr.bendAt(i);if(Math.abs(b)>0.28&&Math.abs(b)>=Math.abs(tr.bendAt(i-1))&&Math.abs(b)>=Math.abs(tr.bendAt(i+1))&&spots.every(q=>Math.abs(q.i-i)>60))spots.push({i,s:Math.sign(b)})}
@@ -379,6 +411,26 @@ function buildStage(tr){
   }
   instanced(new THREE.BoxGeometry(0.14,1.3,0.14).translate(0,0.65,0),mat(0xd9d2c3),fencePosts);
   instanced(new THREE.BoxGeometry(0.06,0.12,1),mat(0xe23b3b),rails);
+  // bridges: a concrete deck under the road, posts and a steel rail along both edges (solid, at deck height), and pillars down to the
+  // ground, left out wherever one would stand in the road underneath
+  const bPosts=[],bRails=[],pillars=[], lastRail=[null,null];
+  const overRoad=(x,z,j)=>{const gx=Math.floor(x/SG),gz=Math.floor(z/SG);for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)for(const k of sg.get((gx+a)+','+(gz+b))||[])if(Math.abs(k-j)>40&&Math.hypot(x-ex[k],z-ez[k])<W+2.5)return true;return false};
+  for(let j=0;j<M;j++){
+    if(!bridge[j]){lastRail[0]=lastRail[1]=null;continue}
+    const ry=Math.atan2(etx[j],etz[j]);
+    [-1,1].forEach((sd,q)=>{const x=ex[j]+etz[j]*(W+0.6)*sd, z=ez[j]-etx[j]*(W+0.6)*sd, y=ey[j]; solid(x,z,0.4,y);
+      if(j%2===0){bPosts.push({x,y,z,s:1,ry});const l=lastRail[q];if(l){const dx=x-l[0],dz=z-l[2];bRails.push({x:(x+l[0])/2,y:(y+l[1])/2+0.75,z:(z+l[2])/2,s:1,sz:Math.hypot(dx,dz),ry:Math.atan2(dx,dz)})}lastRail[q]=[x,y,z]}
+      if(j%12===0&&!overRoad(x,z,j)){const g=terrainY(x,z);if(y-g>1)pillars.push({x,y:g,z,s:1,sy:y-0.6-g,ry})}});
+  }
+  const dp=[],di=[];
+  for(let j=0;j<M;j++){if(!bridge[j])continue;const v=dp.length/3;
+    for(const [o,dy] of [[-W-1.2,-0.1],[-W-1.2,-1.1],[W+1.2,-1.1],[W+1.2,-0.1]])dp.push(ex[j]+etz[j]*o,ey[j]+dy,ez[j]-etx[j]*o);
+    if(j>0&&bridge[j-1])for(const [a,b] of [[0,1],[1,2],[2,3]])di.push(v-4+a,v+a,v-4+b,v-4+b,v+a,v+b)}
+  if(di.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(dp,3));g.setIndex(di);g.computeVertexNormals();
+    const deck=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0x8d8a84,roughness:0.9,side:THREE.DoubleSide}));deck.castShadow=deck.receiveShadow=true;stage.add(deck)}
+  instanced(new THREE.BoxGeometry(0.16,0.9,0.16).translate(0,0.45,0),mat(0xb9b6ae),bPosts);
+  instanced(new THREE.BoxGeometry(0.08,0.14,1),mat(0x9aa3ab),bRails);
+  instanced(new THREE.BoxGeometry(1.1,1,1.1).translate(0,0.5,0),mat(0x8d8a84),pillars);
   // people: dark trousers and a jacket (vertex colours keep the legs dark while the instance colour paints the jacket), and a head
   const person=mergeGeometries([tintGeo(new RoundedBoxGeometry(0.4,0.8,0.26,2,0.07).translate(0,0.4,0),0.16),tintGeo(new RoundedBoxGeometry(0.56,0.62,0.34,2,0.12).translate(0,1.08,0),1)]);
   crowd={bodies,heads,bm:instanced(person,new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.85}),bodies),hm:instanced(new THREE.SphereGeometry(0.15,14,10).translate(0,1.55,0),mat(0xffffff),heads)};
@@ -699,7 +751,9 @@ function ground(){
   car.roadPitch=Math.atan2(t.py[j]-t.py[Math.max(i-1,0)],STEP*2);
   // the verge slopes gently down from the road edge, so crossing it never makes a sudden step
   const edge=clamp((ad-W)/1.6,0,1), verge=yRoad+0.05-edge*edge*(3-2*edge)*0.4;
-  return ad<=W?yRoad+0.05:Math.max(verge,t.heightAt(car.x,car.z,yRoad,ad));   // ground height under the car (from the smooth road height, never the nearest sample, which would step)
+  if(ad<=W)return yRoad+0.05;
+  const T=t.groundY?t.groundY(car.x,car.z):t.heightAt(car.x,car.z,yRoad,ad), hold=clamp((W+4.5-ad)/2.5,0,1);
+  return T+(Math.max(verge,T)-T)*hold;   // ground height under the car (from the smooth road height, never the nearest sample, which would step)
 }
 const GRAV=24;
 function land(hit){
@@ -762,7 +816,7 @@ function collide(){
     const list=obstacles.get((cx+a)+','+(cz+b)); if(!list)continue;
     for(const o of list){
       const dx=car.x-o.x, dz=car.z-o.z, d=Math.hypot(dx,dz), min=o.r+1.1;
-      if(d>=min||d<1e-4)continue;
+      if(d>=min||d<1e-4||(o.y!==undefined&&Math.abs(car.y-o.y)>2.5))continue;   // bridge rails only stop a car at their own height
       const nx=dx/d, nz=dz/d; car.x=o.x+nx*min; car.z=o.z+nz*min;
       const vn=car.vx*nx+car.vz*nz;
       if(vn<0){ car.vx-=nx*vn*1.4; car.vz-=nz*vn*1.4; car.vx*=0.55; car.vz*=0.55; car.yawV+=(Math.random()-0.5)*Math.min(-vn,20)*0.2;
