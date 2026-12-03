@@ -510,6 +510,23 @@ function buildStage(tr){
     instanced(sceneryGeo('Bush','soft')??shadeByHeight(organic(new THREE.IcosahedronGeometry(1.1,2),0.16,21),-0.6,0.9,0.55),leaf(0.02),bushes);
   }
   trees.forEach(t=>solid(t.x,t.z,(t.kind&&!biome.blob?0.3:0.55)*t.s));
+  if(biome.name==='Forest'&&scenery){   // forest floor: ferns round the trees, fallen logs, stumps and wildflowers along the verges (own random stream, so the rest of the layout stays put)
+    const fr=rngFrom(tr.code+'/floor'), ferns=[], logs=[], stumps=[], heads=[], stems=[], FL=[0xf4f1ea,0xf2c94c,0x9b7fd4,0xe58fb0,0xf4f1ea];
+    for(const t of trees)for(let q=fr()<0.55?1+Math.floor(fr()*3):0;q>0;q--){const a=fr()*6.3,d=1.2+fr()*2.8,x=t.x+Math.cos(a)*d,z=t.z+Math.sin(a)*d;
+      if(!near(x,z)){const s=0.7+fr()*0.7;ferns.push({x,y:groundY(x,z,0.6)-0.05,z,s,ry:fr()*6.3,c:new THREE.Color(0x4f7d34).offsetHSL((fr()-0.5)*0.04,0,(fr()-0.5)*0.1)})}}
+    const spot=(minO,maxO)=>{const i=Math.floor(fr()*n),sd=fr()<0.5?-1:1,o=minO+fr()*(maxO-minO);return [px[i]+tz[i]*o*sd,pz[i]-tx[i]*o*sd]};
+    for(let q=0;q<160&&logs.length<40;q++){const [x,z]=spot(W+9,70),ry=fr()*6.3,s=0.7+fr()*0.6;
+      if(near(x,z)||near(x+Math.cos(ry)*2.6*s,z-Math.sin(ry)*2.6*s)||near(x-Math.cos(ry)*2.6*s,z+Math.sin(ry)*2.6*s))continue;
+      logs.push({x,y:groundY(x,z,2.4*s)-0.1,z,s,ry,c:new THREE.Color(0x6a4c34).offsetHSL(0,0,(fr()-0.5)*0.1)});for(const o of[-2,0,2])solid(x+Math.cos(ry)*o*s,z-Math.sin(ry)*o*s,0.45*s)}
+    for(let q=0;q<200&&stumps.length<50;q++){const [x,z]=spot(W+7,60);if(near(x,z))continue;const s=0.7+fr()*0.6;stumps.push({x,y:groundY(x,z,0.6*s)-0.05,z,s,ry:fr()*6.3,c:new THREE.Color(0x6e5038)});solid(x,z,0.5*s)}
+    for(let q=0;q<1400&&heads.length<700;q++){const [x,z]=spot(W+2.2,28);if(near(x,z))continue;const s=0.8+fr()*0.6,ry=fr()*6.3,y=groundY(x,z,0.3)+0.05;
+      heads.push({x,y,z,s,ry,c:new THREE.Color(FL[Math.floor(fr()*FL.length)])});stems.push({x,y,z,s,ry,c:new THREE.Color(0x4a7a32)})}
+    const vc=(r=0.85)=>new THREE.MeshStandardMaterial({vertexColors:true,roughness:r});
+    instanced(sceneryGeo('Fern','soft'),windy(new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.85,side:THREE.DoubleSide}),0.06,0.1),ferns,false);
+    instanced(sceneryGeo('Log'),vc(0.95),logs); instanced(sceneryGeo('Stump'),vc(0.95),stumps);
+    instanced(sceneryGeo('FlowerStems','up'),new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide}),stems,false);
+    instanced(sceneryGeo('FlowerHeads','up'),new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.7,side:THREE.DoubleSide}),heads,false);
+  }
 
   puddles=[];   // puddles removed: their flat water discs cut into the car and the crowd when seen at an angle
 

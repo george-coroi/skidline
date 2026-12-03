@@ -241,6 +241,72 @@ layered_rock('Butte', 8, [(1.0, 0.3), (0.97, 0.22), (0.95, 0.34), (0.96, 0.18), 
 layered_rock('Spire', 9, [(1.0, 0.45), (0.86, 0.5), (0.72, 0.55), (0.62, 0.5), (0.58, 0.4), (0.78, 0.14)], 12)
 saguaro('Saguaro')
 
+# ---------- forest floor ----------
+def fern(name, seed, fronds=8):
+    """arching fronds with ragged leaflet edges, dark at the heart and light at the tips"""
+    rnd = random.Random(seed); m = Mesh(); segs = 8
+    for k in range(fronds):
+        a = k / fronds * math.tau + rnd.random() * 0.4; L = 0.8 + rnd.random() * 0.45; rise = 0.45 + rnd.random() * 0.2
+        dx, dz = math.cos(a), math.sin(a); px_, pz_ = -dz, dx; prev = None
+        for j in range(segs + 1):
+            t = j / segs; r = L * t; y = rise * math.sin(t * math.pi * 0.85) - 0.15 * t * t
+            w = 0.2 * math.sin(t * math.pi) ** 0.7 * (0.55 if j % 2 else 1.0)
+            c = (dx * r, y, dz * r); k_ = 0.45 + 0.55 * t
+            row = (m.add((c[0] - px_ * w, c[1] - 0.03 * (j % 2), c[2] - pz_ * w), k_), m.add(c, k_ + 0.05), m.add((c[0] + px_ * w, c[1] - 0.03 * (j % 2), c[2] + pz_ * w), k_))
+            if prev:
+                m.f += [(prev[0], prev[1], row[1], row[0]), (prev[1], prev[2], row[2], row[1])]
+            prev = row
+    make(name, m.v, m.f, m.k)
+
+def log(name, seed):
+    """a fallen trunk lying along x, bark dark, the sawn ends pale"""
+    rnd = random.Random(seed); m = Mesh(); sides = 9; L = 2.6
+    rings = []
+    for j in range(7):
+        x = -L + j / 6 * 2 * L; rr = 0.36 * (1 - 0.12 * j / 6)
+        ring = [m.add((x, rr + math.sin(i / sides * math.tau) * rr * (0.93 + rnd.random() * 0.12), math.cos(i / sides * math.tau) * rr * (0.93 + rnd.random() * 0.12)), 0.45 + 0.15 * (i % 2)) for i in range(sides)]
+        rings.append(ring)
+    for r0, r1 in zip(rings, rings[1:]):
+        for i in range(sides): m.f.append((r0[i], r0[(i + 1) % sides], r1[(i + 1) % sides], r1[i]))
+    for ring, sgn in ((rings[0], -1), (rings[-1], 1)):
+        x = m.v[ring[0]][0]; cy = sum(m.v[v][1] for v in ring) / sides
+        c = m.add((x + sgn * 0.01, cy, 0), 1.0); cut = [m.add((x + sgn * 0.01, m.v[v][1], m.v[v][2]), 0.9) for v in ring]
+        for i in range(sides):
+            a, b = cut[i], cut[(i + 1) % sides]; m.f.append((c, a, b) if sgn < 0 else (c, b, a))
+    make(name, m.v, m.f, m.k)
+
+def stump(name, seed):
+    rnd = random.Random(seed); m = Mesh(); sides = 10
+    rings = []
+    for j, (y, r) in enumerate([(-0.1, 0.62), (0.08, 0.48), (0.35, 0.4), (0.55, 0.38)]):
+        rings.append([m.add((math.cos(i / sides * math.tau) * r * (1 + (0.25 if j == 0 and i % 3 == 0 else 0) + rnd.random() * 0.08), y + (rnd.random() * 0.06 if j == 3 else 0), math.sin(i / sides * math.tau) * r), 0.45 + 0.1 * j) for i in range(sides)])
+    for r0, r1 in zip(rings, rings[1:]):
+        for i in range(sides): m.f.append((r0[i], r0[(i + 1) % sides], r1[(i + 1) % sides], r1[i]))
+    c = m.add((0, 0.57, 0), 1.0)
+    top = [m.add(m.v[v], 0.92) for v in rings[-1]]
+    for i in range(sides): m.f.append((c, top[(i + 1) % sides], top[i]))
+    make(name, m.v, m.f, m.k)
+
+def flowers(name, seed, n=7):
+    """a clump of thin stems (one object) and five-petal heads (another), so the game can tint heads and stems apart"""
+    rnd = random.Random(seed); st = Mesh(); hd = Mesh()
+    for k in range(n):
+        a = rnd.random() * math.tau; d = rnd.random() ** 0.5 * 0.25; x, z = math.cos(a) * d, math.sin(a) * d; h = 0.3 + rnd.random() * 0.25
+        lean = (rnd.random() - 0.5) * 0.12; tx, tz = x + lean, z + lean * 0.5
+        b0, b1 = st.add((x - 0.012, 0, z), 0.5), st.add((x + 0.012, 0, z), 0.5); t0, t1 = st.add((tx - 0.008, h, tz), 0.9), st.add((tx + 0.008, h, tz), 0.9)
+        st.f.append((b0, b1, t1, t0))
+        c = hd.add((tx, h + 0.03, tz), 0.75); r = 0.06 + rnd.random() * 0.03; ring = []
+        for p in range(10):
+            ang = p / 10 * math.tau; rr = r if p % 2 == 0 else r * 0.45
+            ring.append(hd.add((tx + math.cos(ang) * rr, h + 0.01, tz + math.sin(ang) * rr), 1.0))
+        for p in range(10): hd.f.append((c, ring[(p + 1) % 10], ring[p]))
+    make(name + 'Stems', st.v, st.f, st.k); make(name + 'Heads', hd.v, hd.f, hd.k)
+
+fern('Fern', 10)
+log('Log', 11)
+stump('Stump', 12)
+flowers('Flower', 13)
+
 if OUT:
     bpy.ops.object.select_all(action='DESELECT')
     for o in col.objects: o.select_set(True)
