@@ -128,9 +128,9 @@ def rock(name, seed):
 
 # ---------- the models ----------
 # pine: six wide, drooping skirts with ragged branch tips; about 9.8 m tall at scale 1
-conifer('Pine', [(2.9, 2.5, 2.0), (2.45, 2.3, 3.4), (2.0, 2.1, 4.7), (1.55, 1.9, 5.9), (1.1, 1.7, 7.0), (0.6, 1.6, 8.1)], 7, 1, 8.5, 0.3, snow=True)
+
 # spruce: slimmer, with more and tighter skirts
-conifer('Spruce', [(2.0, 2.2, 1.6), (1.8, 2.0, 2.7), (1.55, 1.9, 3.8), (1.35, 1.8, 4.8), (1.15, 1.7, 5.8), (0.9, 1.6, 6.8), (0.65, 1.5, 7.8), (0.38, 1.5, 8.7)], 6, 2, 8.8, 0.22)
+
 # sculpted trees: Blender's own modelling tools instead of stacked shapes. The trunk is a branching skeleton given thickness by
 # the Skin modifier and smoothed by Subdivision, then grooved with stretched noise for bark. The canopy is a fused metaball
 # volume (flattened ellipsoids round each branch end), roughened with layered noise so it reads as sculpted leaf mass.
@@ -178,10 +178,13 @@ def skin_trunk(name, sk, tris, top):
     finish(name, bark, bark_shade)
 
 def blob_canopy(name, balls, tris, res=0.12, rough=1.0):
-    """balls: (x, y, z, radius, flatten) in Blender axes. Fused as one metaball mass, roughened with layered noise"""
+    """balls: (x, y, z, radius, flatten) or (x, y, z, radius, (sx, sy, sz), Euler) in Blender axes. Fused as one metaball mass,
+    roughened with layered noise"""
     mb = bpy.data.metaballs.new(name + 'MB'); mb.resolution = res; mb.threshold = 0.6
-    for (x, y, z, r, fl) in balls:
-        el = mb.elements.new(type='ELLIPSOID'); el.co = (x, y, z); el.radius = r; el.size_x = el.size_y = 1.0; el.size_z = fl
+    for b in balls:
+        el = mb.elements.new(type='ELLIPSOID'); el.co = b[:3]; el.radius = b[3]
+        if isinstance(b[4], tuple): el.size_x, el.size_y, el.size_z = b[4]; el.rotation = b[5].to_quaternion()
+        else: el.size_x = el.size_y = 1.0; el.size_z = b[4]
     mo = bpy.data.objects.new(name + 'MB', mb); col.objects.link(mo)
     leaves = decimated(baked(mo, []), tris); bpy.data.metaballs.remove(mb)
     zs = [v.co.z for v in leaves.vertices]; lo, hi = min(zs), max(zs)
@@ -190,7 +193,7 @@ def blob_canopy(name, balls, tris, res=0.12, rough=1.0):
         if what == 'move': return v.normal * (f * 0.22 + g * 0.08 + h5 * 0.04) * rough * (1 if v.normal.z > -0.3 else 0.4)   # lumpy top, calmer underside
         up = 0.5 + 0.5 * v.normal.z; h = (p.z - lo) / max(1e-6, hi - lo)
         return (0.28 + 0.72 * up * (0.55 + 0.45 * h)) * (0.85 + 0.15 * g) * (0.9 + 0.1 * f)
-    finish(name, leaves, leaf_shade)
+    return finish(name, leaves, leaf_shade)
 
 def acacia_sculpt(name, seed):
     rnd = random.Random(seed); sk = Skeleton(rnd, 0.32); ends = []
@@ -232,7 +235,33 @@ def bush_sculpt(name, seed):
         balls.append((math.cos(a) * d, math.sin(a) * d, 0.2 + rnd.random() * 0.35, 0.5 + rnd.random() * 0.25, 0.8))
     blob_canopy(name, balls, 900, 0.09, 0.6)
 broadleaf_sculpt('Broadleaf', 3)
+
+from mathutils import Euler
+def conifer_sculpt(name, tiers, n, seed, trunk_h, trunk_r, tris, snow=False):
+    """a fir: each tier is a ring of long, drooping branch clumps (elongated ellipsoids pointing out and down) round a core,
+    all fused into one mass. Tiers are (radius, height, base) in game units, as for conifer()"""
+    rnd = random.Random(seed); sk = Skeleton(rnd, trunk_r * 1.2)
+    sk.grow(0, (0, 0, trunk_h * 0.5), trunk_r * 0.8, 0.06); sk.grow(len(sk.V) - 1, (0, 0, trunk_h), trunk_r * 0.25, 0.06)
+    skin_trunk(name + 'Trunk', sk, 300, trunk_h)
+    balls = []
+    for (r, h, base) in tiers:
+        spin = rnd.random() * math.tau; balls.append((0, 0, base + h * 0.45, max(0.4, r * 0.48), 1.3))
+        for i in range(n):
+            a = spin + i / n * math.tau + (rnd.random() - 0.5) * 0.3; L = r * (0.85 + rnd.random() * 0.25)
+            for t, sz in ((0.42, 0.55), (0.76, 0.42)):   # inner and outer half of the branch, the tip lower (droop)
+                balls.append((math.cos(a) * L * t, math.sin(a) * L * t, base + h * (0.35 - 0.25 * t), max(0.35, r * sz), (1.0, 0.8, 0.4), Euler((0, 0.35 + 0.25 * t, a))))
+    top = tiers[-1]; balls += [(0, 0, top[2] + top[1] * (0.7 + 0.35 * k), 0.42 - 0.07 * k, 1.6) for k in range(4)]   # a tapering leader on top
+    leaves = blob_canopy(name + 'Leaves', balls, tris, 0.13, 0.45)
+    if snow:   # snow lies on the faces that look up: copy them, lifted a little
+        me = leaves.data; bm = bmesh.new(); bm.from_mesh(me)
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.normal.z < 0.55], context='FACES')
+        for v in bm.verts: v.co += v.normal * 0.06 + Vector((0, 0, 0.03))
+        sm = bpy.data.meshes.new(name + 'Snow'); bm.to_mesh(sm); bm.free()
+        ca = sm.color_attributes.get('Col'); sm.color_attributes.active_color = ca
+        so = bpy.data.objects.new(name + 'Snow', sm); col.objects.link(so)
 bush_sculpt('Bush', 6)
+conifer_sculpt('Pine', [(2.9, 2.5, 2.0), (2.45, 2.3, 3.4), (2.0, 2.1, 4.7), (1.55, 1.9, 5.9), (1.1, 1.7, 7.0), (0.6, 1.6, 8.1)], 9, 1, 8.5, 0.3, 2600, snow=True)
+conifer_sculpt('Spruce', [(2.0, 2.2, 1.6), (1.8, 2.0, 2.7), (1.55, 1.9, 3.8), (1.35, 1.8, 4.8), (1.15, 1.7, 5.8), (0.9, 1.6, 6.8), (0.65, 1.5, 7.8), (0.38, 1.5, 8.7)], 8, 2, 8.8, 0.22, 2400)
 
 grass('Grass', 18, 5, 0.9, 0.26, 0.26)
 
