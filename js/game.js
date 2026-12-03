@@ -150,10 +150,10 @@ const hemi=new THREE.HemisphereLight(0xa9c6ff,0x444444,0.35);   // most fill lig
 const sun=new THREE.DirectionalLight(0xffc68a,3.1); scene.add(sun,sun.target);
 const GOLD=new THREE.Color(0xffcf9a);
 const windU={value:0};
-function windy(m,amt=0.05){   // trees and grass sway: shift vertices sideways by height, phase from the instance position
+function windy(m,amt=0.05,from=1){   // trees and grass sway: shift vertices sideways by height, phase from the instance position
   m.onBeforeCompile=s=>{s.uniforms.uTime=windU;s.vertexShader='uniform float uTime;\n'+s.vertexShader.replace('#include <begin_vertex>',
-    '#include <begin_vertex>\nfloat ph=0.;\n#ifdef USE_INSTANCING\nph=instanceMatrix[3].x*0.13+instanceMatrix[3].z*0.17;\n#endif\nfloat sw=sin(uTime*1.7+ph)*'+amt.toFixed(3)+'*max(0.,position.y-1.);\ntransformed.x+=sw;transformed.z+=sw*0.5;')};
-  m.customProgramCacheKey=()=>'wind'+amt; return m;
+    '#include <begin_vertex>\nfloat ph=0.;\n#ifdef USE_INSTANCING\nph=instanceMatrix[3].x*0.13+instanceMatrix[3].z*0.17;\n#endif\nfloat sw=sin(uTime*1.7+ph)*'+amt.toFixed(3)+'*max(0.,position.y-'+from.toFixed(2)+');\ntransformed.x+=sw;transformed.z+=sw*0.5;')};
+  m.customProgramCacheKey=()=>'wind'+amt+'/'+from; return m;
 }
 // flags flutter: the free edge moves most; phase comes from the instance position
 const flagMat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.8,side:THREE.DoubleSide});
@@ -234,6 +234,18 @@ const JACKETS=[0x2d4a6b,0x3d5a3a,0xb5452f,0xd98a2b,0x5b5f66,0xd9c24a,0x1f2226,0x
 // darken a geometry toward its base (cheap baked occlusion for foliage)
 function shadeByHeight(geo,y0,y1,dark=0.55){geo=geo.index?geo:geo;const p=geo.attributes.position,c=new Float32Array(p.count*3);for(let i=0;i<p.count;i++){const k=dark+(1-dark)*clamp((p.getY(i)-y0)/(y1-y0),0,1);c[i*3]=c[i*3+1]=c[i*3+2]=k}geo.setAttribute('color',new THREE.BufferAttribute(c,3));return geo}
 
+// trees and grass modelled in Blender (tools/build_scenery.py); if the file fails to load, the code-built ones are used
+const scenery=await new GLTFLoader().loadAsync('models/scenery.glb').catch(e=>{console.warn('scenery models not loaded, using the built-in ones',e);return null});
+// leaf normals point out from the crown (half and half with the real ones), so a tree lights like one soft mass, not a pile of facets; grass normals point up so it blends into the ground
+function sceneryGeo(name,how){
+  const m=scenery?.scene.getObjectByName(name); if(!m)return null;
+  const g=new THREE.BufferGeometry(), p=m.geometry.attributes.position, c=m.geometry.attributes.color, col=new Float32Array(p.count*3);
+  for(let i=0;i<p.count;i++)for(let k=0;k<3;k++)col[i*3+k]=c.getComponent(i,k);
+  g.setAttribute('position',p.clone()); g.setAttribute('color',new THREE.BufferAttribute(col,3)); g.setIndex(m.geometry.index.clone()); g.computeVertexNormals();
+  if(how){g.computeBoundingBox();const ctr=g.boundingBox.getCenter(new THREE.Vector3()),n=g.attributes.normal,v=new THREE.Vector3(),w=new THREE.Vector3();
+    for(let i=0;i<p.count;i++){if(how==='up')v.set(0,1,0);else v.fromBufferAttribute(p,i).sub(ctr).multiply(w.set(1,0.7,1)).normalize().add(w.fromBufferAttribute(n,i)).normalize();n.setXYZ(i,v.x,v.y,v.z)}}
+  return g;
+}
 let stage=null, track=null, obstacles=new Map();
 const sharedMat=new THREE.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:1});
 function buildStage(tr){
@@ -394,9 +406,11 @@ function buildStage(tr){
   const bark=c=>new THREE.MeshStandardMaterial({color:c,roughness:0.95});
   const trunk=(r0,r1,h)=>new THREE.CylinderGeometry(r0,r1,h,9).translate(0,h/2,0);
   const blobCrown=(r0,y,seed)=>organic(new THREE.IcosahedronGeometry(r0,3),0.12,seed).translate(0,y,0);
+  const B=n=>sceneryGeo(n+'Leaves','soft'), T=n=>sceneryGeo(n+'Trunk');
   if(biome.blob){
+    if(scenery){instanced(B('Acacia'),leaf(0.03),kindA);instanced(T('Acacia'),bark(0x8a6a4c),kindA)}else{
     instanced(shadeByHeight(mergeGeometries([blobCrown(2.2,3.4,1),blobCrown(1.5,4.5,2).translate(1.1,0,0.3),blobCrown(1.3,4.0,3).translate(-1,0,-0.4)]),1.5,5.5),leaf(0.03),kindA);
-    instanced(trunk(0.25,0.38,2.4),bark(0x6a4a34),kindA);
+    instanced(trunk(0.25,0.38,2.4),bark(0x6a4a34),kindA)}
     kindB.forEach(t=>t.c=shade(0x5f8a4c,0.06));   // cactus: a trunk and two arms with rounded tops
     const arm=(x,y0,h,r)=>[new THREE.CylinderGeometry(r,r,h,10).translate(x,y0+h/2,0),new THREE.SphereGeometry(r,10,6,0,Math.PI*2,0,Math.PI/2).translate(x,y0+h,0)];
     const cactus=mergeGeometries([...arm(0,0,5,0.45),...arm(1.0,2.3,1.6,0.3),...arm(-0.9,2.8,1.3,0.28),new THREE.CylinderGeometry(0.3,0.3,1.0,10).rotateZ(Math.PI/2).translate(0.5,2.4,0),new THREE.CylinderGeometry(0.28,0.28,0.9,10).rotateZ(Math.PI/2).translate(-0.45,2.9,0)].map(g=>{g.deleteAttribute('uv');return g}));
@@ -404,7 +418,16 @@ function buildStage(tr){
   } else {
     const tier=(r0,h,y,seed)=>organic(new THREE.ConeGeometry(r0,h,14,3),0.06,seed).translate(0,y,0);
     const pine=shadeByHeight(mergeGeometries([tier(2.7,3.6,3.4,1),tier(2.2,3.2,5.0,2),tier(1.7,2.8,6.5,3),tier(1.1,2.4,7.9,4)]),1.5,9.2,0.58);
-    const all=biome.name==='Alpine'?trees:kindA; all.forEach(t=>t.c??=shade(biome.tree,0.08));
+    let all=biome.name==='Alpine'?trees:kindA; all.forEach(t=>t.c??=shade(biome.tree,0.08));
+    if(scenery){
+      // Forest mixes in broadleaf trees (picked from the position, so the rest of the stage's random layout stays the same)
+      const broad=biome.name==='Alpine'?[]:all.filter(t=>Math.abs(Math.sin(t.x*12.99+t.z*78.23)*43758.5)%1<0.35); all=all.filter(t=>!broad.includes(t));
+      broad.forEach(t=>t.c=shade(0x4f7a32,0.1));
+      instanced(B('Pine'),leaf(0.035),all); instanced(T('Pine'),bark(0x5a4030),all);
+      instanced(B('Broadleaf'),leaf(0.03),broad); instanced(T('Broadleaf'),bark(0x5e4632),broad);
+      if(biome.name==='Alpine') instanced(sceneryGeo('PineSnow','up'),windy(new THREE.MeshStandardMaterial({color:0xf4f7fa,vertexColors:true,roughness:0.6}),0.035),all,false);
+      else{kindB.forEach(t=>t.c=shade(0x325b3a,0.06)); instanced(B('Spruce'),leaf(0.03),kindB); instanced(T('Spruce'),bark(0x4a3628),kindB)}
+    } else {
     instanced(pine,leaf(0.035),all);
     instanced(trunk(0.22,0.34,2.2),bark(0x5a4030),all);
     if(biome.name==='Alpine') instanced(mergeGeometries([tier(1.05,1.3,8.3,5),organic(new THREE.ConeGeometry(1.85,0.5,14,1),0.06,6).translate(0,6.55,0)]),windy(new THREE.MeshStandardMaterial({color:0xf4f7fa,roughness:0.6}),0.035),all,false);   // snow on the tips
@@ -412,12 +435,13 @@ function buildStage(tr){
       kindB.forEach(t=>t.c=shade(0x325b3a,0.06));
       instanced(shadeByHeight(mergeGeometries([tier(1.9,3.2,3.0,5),tier(1.6,3.0,4.4,6),tier(1.3,2.8,5.8,7),tier(1.0,2.6,7.2,8),tier(0.65,2.4,8.6,9)]),1.5,9.8,0.45),leaf(0.03),kindB);
       instanced(trunk(0.16,0.26,2.0),bark(0x4a3628),kindB);
-    }
+    }}
   }
   if(biome.tuft){   // grass tufts along the verges: cheap detail that makes the road edge read at speed
     const tuft=mergeGeometries([0,1,2,3,4].map(k=>new THREE.ConeGeometry(0.06,0.7+(k%2)*0.3,4).rotateZ((k-2)*0.28).translate((k-2)*0.1,0.4,(k%2-0.5)*0.12)));
-    const tufts=place(3600,W+1.2,26,(x,y,z)=>({x,y:y+0.1,z,s:0.6+r()*0.9,ry:r()*6.3,c:groundAt(x,z).multiplyScalar(1.05+r()*0.3).offsetHSL(0.012,0.05,0)}));
-    instanced(tuft,windy(mat(0xffffff),0.12),tufts,false);
+    const tufts=place(scenery?(quality==='high'?6000:3500):3600,W+1.2,26,(x,y,z)=>({x,y:y+0.1,z,s:0.6+r()*0.9,ry:r()*6.3,c:groundAt(x,z).multiplyScalar(1.05+r()*0.3).offsetHSL(0.012,0.05,0)}));
+    const grassGeo=sceneryGeo('Grass','up');
+    instanced(grassGeo??tuft,grassGeo?windy(new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.9,side:THREE.DoubleSide}),0.18,0.1):windy(mat(0xffffff),0.12),tufts,false);
     // low shrubs between the verge and the tree line, tinted from the ground and the trees
     const treeC=new THREE.Color(biome.tree), bushes=place(260,W+7,70,(x,y,z)=>{const s=0.55+r()*0.8;return{x,y:groundY(x,z,0.9*s)-0.15,z,s,sy:s*(0.6+r()*0.2),ry:r()*6.3,c:groundAt(x,z).lerp(treeC,0.55).multiplyScalar(1.05+r()*0.3)}});
     instanced(shadeByHeight(organic(new THREE.IcosahedronGeometry(1.1,2),0.16,21),-0.6,0.9,0.55),leaf(0.02),bushes);

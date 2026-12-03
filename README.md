@@ -65,6 +65,8 @@ To host your own copy, put this folder in a public GitHub repository, then Setti
 | `styles/game.css` | colours, type and layout of the menus and HUD |
 | `js/game.js` | the game: stage generation, physics, rendering, sound and editor |
 | `models/car.glb` | the car body, a 3D model made in Blender |
+| `models/scenery.glb` | the trees (pine, spruce, broadleaf, acacia) and grass clumps, made in Blender |
+| `tools/build_scenery.py` | the Blender script that builds and exports the trees and grass |
 | `tools/build_car.py` | the Blender script that builds and exports the car (`blender --background --python tools/build_car.py`) |
 | `docs/` | the images on this page |
 
