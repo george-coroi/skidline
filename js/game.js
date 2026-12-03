@@ -441,12 +441,12 @@ function buildStage(tr){
   }
   if(biome.tuft){   // grass tufts along the verges: cheap detail that makes the road edge read at speed
     const tuft=mergeGeometries([0,1,2,3,4].map(k=>new THREE.ConeGeometry(0.06,0.7+(k%2)*0.3,4).rotateZ((k-2)*0.28).translate((k-2)*0.1,0.4,(k%2-0.5)*0.12)));
-    const tufts=place(scenery?(quality==='high'?6000:3500):3600,W+1.2,26,(x,y,z)=>({x,y:y+0.1,z,s:0.6+r()*0.9,ry:r()*6.3,c:groundAt(x,z).multiplyScalar(1.05+r()*0.3).offsetHSL(0.012,0.05,0)}));
+    const tufts=place(scenery?(quality==='high'?5000:3000):3600,W+1.2,26,(x,y,z)=>({x,y:y+0.1,z,s:0.6+r()*0.9,ry:r()*6.3,c:groundAt(x,z).multiplyScalar(1.05+r()*0.3).offsetHSL(0.012,0.05,0)}));
     const grassGeo=sceneryGeo('Grass','up');
     instanced(grassGeo??tuft,grassGeo?windy(new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.9,side:THREE.DoubleSide}),0.18,0.1):windy(mat(0xffffff),0.12),tufts,false);
     // low shrubs between the verge and the tree line, tinted from the ground and the trees
     const treeC=new THREE.Color(biome.tree), bushes=place(260,W+7,70,(x,y,z)=>{const s=0.55+r()*0.8;return{x,y:groundY(x,z,0.9*s)-0.15,z,s,sy:s*(0.6+r()*0.2),ry:r()*6.3,c:groundAt(x,z).lerp(treeC,0.55).multiplyScalar(1.05+r()*0.3)}});
-    instanced(shadeByHeight(organic(new THREE.IcosahedronGeometry(1.1,2),0.16,21),-0.6,0.9,0.55),leaf(0.02),bushes);
+    instanced(sceneryGeo('Bush','soft')??shadeByHeight(organic(new THREE.IcosahedronGeometry(1.1,2),0.16,21),-0.6,0.9,0.55),leaf(0.02),bushes);
   }
   trees.forEach(t=>solid(t.x,t.z,(t.kind&&!biome.blob?0.3:0.55)*t.s));
 
@@ -461,7 +461,8 @@ function buildStage(tr){
   }}
   // faceted, part-buried stones with their own shade each, instead of smooth grey blobs
   const stoneC=new THREE.Color(biome.blob?0xa2633a:0x8f8c86), rocks=place(280,W+2.5,40,(x,y,z)=>{const s=0.4+r()*1.8;return{x,y:groundY(x,z,0.8*s)-0.18*s,z,s,sy:s*(0.55+r()*0.35),ry:r()*6.3,c:stoneC.clone().offsetHSL((r()-0.5)*0.03,(r()-0.5)*0.05,(r()-0.5)*0.12)}});
-  instanced(organic(new THREE.IcosahedronGeometry(1,1),0.28,11),new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.85,flatShading:true}),rocks);
+  const rockGeo=sceneryGeo('Rock');
+  instanced(rockGeo??organic(new THREE.IcosahedronGeometry(1,1),0.28,11),new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:!!rockGeo,roughness:0.85,flatShading:true}),rocks);
   rocks.forEach(t=>solid(t.x,t.z,0.85*t.s));
   // marker posts every 20 m, red on the outside of bends so you can read the corner from above
   const posts=[], white=new THREE.Color(0xf2eee6), red=new THREE.Color(0xd8352a);
@@ -654,7 +655,9 @@ function numberTexture(plate){   // plate: the white door panel; without it, jus
   add(new THREE.CylinderGeometry(0.055,0.055,0.22,12).rotateX(Math.PI/2),chrome,0.6,0.32,-2.27);   // exhaust
   // wheels: tyre with rounded shoulders; light rims with six spokes in front of a dark dish
   const rubber=new THREE.MeshStandardMaterial({color:0x1b1b1c,roughness:0.92}), rimMat=new THREE.MeshStandardMaterial({color:0xe9e5dc,metalness:0.35,roughness:0.32}), dishMat=new THREE.MeshStandardMaterial({color:0x2a2c30,metalness:0.4,roughness:0.5});
-  const tyre=mergeGeometries([new THREE.TorusGeometry(0.31,0.11,10,28).rotateY(Math.PI/2),new THREE.CylinderGeometry(0.41,0.41,0.22,28,1,true).rotateZ(Math.PI/2)]);
+  // gravel tyre: chunky tread blocks in two staggered rows round the outside
+  const tread=[];for(let k=0;k<48;k++)tread.push(new THREE.BoxGeometry(0.085,0.03,0.07).translate((k%2?1:-1)*0.05,0.41,0).rotateX(k/48*Math.PI*2));
+  const tyre=mergeGeometries([new THREE.TorusGeometry(0.31,0.11,10,28).rotateY(Math.PI/2),new THREE.CylinderGeometry(0.41,0.41,0.22,28,1,true).rotateZ(Math.PI/2),...tread]);
   const rimParts=[new THREE.CylinderGeometry(0.055,0.055,0.22,12).rotateZ(Math.PI/2)];
   for(const sx of[-1,1]){rimParts.push(new THREE.TorusGeometry(0.25,0.026,8,28).rotateY(Math.PI/2).translate(sx*0.09,0,0));for(let k=0;k<6;k++)rimParts.push(new THREE.BoxGeometry(0.03,0.05,0.2).translate(0,0,0.13).rotateX(k*Math.PI/3).translate(sx*0.085,0,0))}
   const rim=mergeGeometries(rimParts), dish=new THREE.CylinderGeometry(0.25,0.25,0.15,24).rotateZ(Math.PI/2);
@@ -667,7 +670,7 @@ function numberTexture(plate){   // plate: the white door panel; without it, jus
   // the body modelled in Blender (tools/build_car.py) replaces the code-built one once it loads; the code-built body stays if it can't.
   // Its materials are matched by name to the game's own, so the chosen paint colour and the brake lights keep working.
   const keep=new Set([doorMat,roofNum.material,mudMat]), amber=new THREE.MeshBasicMaterial({color:0xffb04a});
-  const byName={Paint:paint,Glass:glass,Black:black,White:white,Chrome:chrome,Lamp:lamp,Indicator:amber,Brake:brakeMat};
+  const byName={Paint:paint,Glass:glass,Black:black,White:white,Chrome:chrome,Lamp:lamp,Indicator:amber,Brake:brakeMat,Red:new THREE.MeshStandardMaterial({color:0xb01810,roughness:0.6})};
   new GLTFLoader().load('models/car.glb'+VER,g=>{
     for(const o of [...body.children])if(!keep.has(o.material)){body.remove(o);o.geometry.dispose()}
     g.scene.traverse(o=>{if(o.isMesh){o.material=byName[o.material.name]??black;o.castShadow=o.receiveShadow=true}});

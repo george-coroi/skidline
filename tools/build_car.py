@@ -28,7 +28,7 @@ def mat(name, rgb, rough=0.5, metal=0.0, emit=None):
 # names matter: the game swaps each one for its own material (paint takes the chosen car colour, Brake lights up)
 M = {'Paint': mat('Paint', (0.9, 0.3, 0.05), 0.3), 'Glass': mat('Glass', (0.01, 0.015, 0.02), 0.05, 0.2), 'Black': mat('Black', (0.01, 0.01, 0.012), 0.6),
      'White': mat('White', (0.88, 0.85, 0.79), 0.3), 'Chrome': mat('Chrome', (0.6, 0.62, 0.64), 0.2, 1.0), 'Lamp': mat('Lamp', (1, 0.95, 0.8), 0.2, 0, (1, 0.95, 0.8)),
-     'Indicator': mat('Indicator', (1, 0.6, 0.2), 0.3, 0, (1, 0.5, 0.1)), 'Brake': mat('Brake', (0.2, 0.01, 0.01), 0.4, 0, (1, 0.1, 0.05))}
+     'Indicator': mat('Indicator', (1, 0.6, 0.2), 0.3, 0, (1, 0.5, 0.1)), 'Brake': mat('Brake', (0.2, 0.01, 0.01), 0.4, 0, (1, 0.1, 0.05)), 'Red': mat('Red', (0.7, 0.04, 0.03), 0.6)}
 
 def new_obj(name, bm, mats):
     me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
@@ -85,6 +85,30 @@ for zc in (1.33, -1.33):
     cut.hide_set(True); cut.hide_render = True
 bevel(body, 0.018, 3, 30)
 
+# panel gaps cut into the body (after the bevel, so the gaps stay crisp): door shut lines, bonnet and boot lid outlines
+def slab(name, w, length, thick, at, pitch=0.0, m='Black', yaw=0.0):
+    """a box w across, length along the car, thick up; pitch tilts its front end down (radians), yaw turns it"""
+    bpy.ops.mesh.primitive_cube_add(size=1, location=G(*at), rotation=(pitch, 0, yaw))
+    o = bpy.context.active_object; o.name = name; o.scale = (w, length, thick); bpy.ops.object.transform_apply(scale=True, rotation=True)
+    o.data.materials.append(M[m])
+    for c in o.users_collection: c.objects.unlink(o)
+    col.objects.link(o); return o
+cuts = []
+for s in (1, -1):
+    for z in (0.60, -0.60): cuts.append(slab('Gap', 0.06, 0.009, 0.6, (s * 0.88, 0.66, z)))          # door front and rear shut lines
+    cuts.append(slab('Gap', 0.06, 0.009, 0.6, (s * 0.95, 0.66, -0.98)))                               # rear quarter panel seam
+    bon = math.atan2(0.875 - 0.825, 2.05 - 0.98)
+    cuts.append(slab('Gap', 0.009, 1.2, 0.04, (s * 0.80, deck(1.55) - 0.028, 1.55), bon))              # bonnet sides
+    cuts.append(slab('Gap', 0.009, 0.5, 0.04, (s * 0.80, 0.935 - 0.028, -1.98)))                        # boot lid sides
+cuts.append(slab('Gap', 1.6, 0.009, 0.05, (0, 0.95 - 0.01, -1.74)))                                     # boot lid front edge
+cuts.append(slab('Gap', 1.6, 0.009, 0.05, (0, deck(2.08) - 0.01, 2.08), bon))                          # bonnet front edge
+bpy.ops.object.select_all(action='DESELECT')
+for c in cuts: c.select_set(True)
+bpy.context.view_layer.objects.active = cuts[0]; bpy.ops.object.join(); gaps = cuts[0]; gaps.name = 'GapCut'
+m = body.modifiers.new('Gaps', 'BOOLEAN'); m.object = gaps; m.operation = 'DIFFERENCE'; m.solver = 'EXACT'; m.use_self = True   # the cutters cross each other
+if hasattr(m, 'material_mode'): m.material_mode = 'TRANSFER'
+gaps.hide_set(True); gaps.hide_render = True
+
 # ---------- glasshouse: upright screen, flat roof, long rear window; sides lean in ----------
 def cw(y): return 0.80 - (y - 0.885) * 0.42           # half width of the cabin at height y (tumblehome)
 prof = [(0.98, 0.875), (0.20, 1.34), (-0.45, 1.35), (-0.82, 1.36), (-1.70, 0.95)]   # (z, y) along the top
@@ -124,32 +148,80 @@ def box(name, w, h, d, at, m, r=0.02, segs=2):
     if r > 0: bevel(o, r, segs, 60)
     return o
 def cyl(name, r, depth, at, m, axis='z', verts=24):
-    rot = {'z': (math.pi / 2, 0, 0), 'x': (0, math.pi / 2, 0)}[axis]   # game z is Blender -y
+    rot = {'z': (math.pi / 2, 0, 0), 'x': (0, math.pi / 2, 0), 'y': (0, 0, 0)}[axis]   # game z is Blender -y
     bpy.ops.mesh.primitive_cylinder_add(vertices=verts, radius=r, depth=depth, location=G(*at), rotation=rot)
     o = bpy.context.active_object; o.name = name; o.data.materials.append(M[m]); bpy.ops.object.shade_smooth()
     for c in o.users_collection: c.objects.unlink(o)
     col.objects.link(o); bevel(o, 0.006, 2, 50); return o
 
-box('BumperF', 1.96, 0.22, 0.26, (0, 0.42, 2.18), 'Black', 0.05, 3)
-box('BumperR', 1.96, 0.22, 0.24, (0, 0.42, -2.18), 'Black', 0.05, 3)
+# bumpers with a bright rubbing strip, a splitter under the nose, red tow straps and plain number plates
+for d in (1, -1):
+    box('Bumper', 1.96, 0.22, 0.26, (0, 0.42, d * 2.18), 'Black', 0.05, 3)
+    box('BumperStrip', 1.86, 0.025, 0.012, (0, 0.45, d * 2.312), 'Chrome', 0.004)
+    box('Plate', 0.52, 0.11, 0.012, (0, 0.38, d * 2.316), 'White', 0.006)
+    box('TowStrap', 0.05, 0.14, 0.012, (-0.62, 0.36, d * 2.318), 'Red', 0.004)
+box('Splitter', 1.9, 0.025, 0.2, (0, 0.3, 2.24), 'Black', 0.006)
+# grille: dark recess, chrome slats between the lamps
 box('Grille', 1.56, 0.22, 0.03, (0, 0.62, 2.245), 'Black', 0.008)
-for y in (0.58, 0.66): box('Slat', 0.46, 0.012, 0.02, (0, y, 2.262), 'Chrome', 0.004)
+for y in (0.56, 0.6, 0.64, 0.68): box('Slat', 0.5, 0.012, 0.02, (0, y, 2.262), 'Chrome', 0.004)
+# quad headlamps: chrome bezel, lens with a thin divider; amber indicators outboard; fog lamps in the bumper
 for s in (1, -1):
-    for x in (0.38, 0.6): box('Headlamp', 0.2, 0.14, 0.03, (s * x, 0.62, 2.25), 'Lamp', 0.01)
-    box('Indicator', 0.1, 0.14, 0.03, (s * 0.765, 0.62, 2.245), 'Indicator', 0.01)
-    box('Mirror', 0.08, 0.1, 0.16, (s * 0.9, 1.0, 0.86), 'Black', 0.03)
+    for x in (0.38, 0.6):
+        box('Bezel', 0.215, 0.155, 0.02, (s * x, 0.62, 2.252), 'Chrome', 0.006)
+        box('Headlamp', 0.19, 0.13, 0.02, (s * x, 0.62, 2.262), 'Lamp', 0.012)
+        box('Divider', 0.19, 0.008, 0.008, (s * x, 0.62, 2.273), 'Chrome', 0.002)
+    box('Indicator', 0.1, 0.14, 0.03, (s * 0.765, 0.62, 2.248), 'Indicator', 0.01)
+    cyl('FogRing', 0.07, 0.02, (s * 0.5, 0.4, 2.31), 'Chrome', 'z')
+    cyl('FogLamp', 0.058, 0.02, (s * 0.5, 0.4, 2.318), 'Lamp', 'z')
+# bonnet: two louvred vents and chrome bonnet pins
+bon = math.atan2(0.875 - 0.825, 2.05 - 0.98)
+for s in (1, -1):
+    slab('Vent', 0.3, 0.36, 0.012, (s * 0.38, deck(1.45) + 0.0, 1.45), bon, 'Black')
+    for k in range(5):
+        z = 1.31 + k * 0.07; slab('Louvre', 0.28, 0.02, 0.012, (s * 0.38, deck(z) + 0.006, z), bon + 0.35, 'Paint')
+    cyl('BonnetPin', 0.022, 0.02, (s * 0.6, deck(2.0) - 0.004, 2.0), 'Chrome', 'y')
+# windscreen: a dark sun strip along the top and two wipers resting at the bottom
+scr = math.atan2(1.34 - 0.875, 0.98 - 0.20); nrm = (math.cos(scr), math.sin(scr))   # screen tilt; its outward normal in (y, z)
+at = lambda t, off: (0.875 + (1.34 - 0.875) * t + nrm[0] * off, 0.98 - (0.98 - 0.20) * t + nrm[1] * off)
+y, z = at(0.86, 0.004); slab('SunStrip', 1.12, 0.15, 0.006, (0, y, z), scr, 'Black')
+for x in (0.28, -0.22):
+    y, z = at(0.07, 0.012); slab('Wiper', 0.5, 0.014, 0.012, (x, y, z), scr, 'Black', 0.12)
+# roof: chrome drip rails and an aerial
+for s in (1, -1): box('Drip', 0.016, 0.016, 1.05, (s * 0.612, 1.335, -0.31), 'Chrome', 0.004)
+cyl('AerialBase', 0.02, 0.03, (-0.45, 1.37, -0.72), 'Black', 'y'); cyl('Aerial', 0.005, 0.75, (-0.45, 1.74, -0.72), 'Black', 'y', 8)
+# sides: mirrors with glass, door handles, sills, a fuel cap, mud flaps behind every wheel, black lips round the arches
+for s in (1, -1):
+    box('Mirror', 0.09, 0.1, 0.16, (s * 0.92, 1.0, 0.86), 'Black', 0.035)
+    box('MirrorGlass', 0.07, 0.075, 0.01, (s * 0.92, 1.0, 0.775), 'Chrome', 0.004)
     box('MirrorArm', 0.08, 0.03, 0.04, (s * 0.85, 0.95, 0.86), 'Black', 0.01)
-    box('Handle', 0.03, 0.03, 0.12, (s * 0.885, 0.82, -0.42), 'Black', 0.01)
-    box('MudFlap', 0.03, 0.3, 0.3, (s * 0.9, 0.28, -1.86), 'Black', 0.012)
+    box('Handle', 0.03, 0.03, 0.12, (s * 0.885, 0.82, -0.42), 'Chrome', 0.01)
     box('Sill', 0.05, 0.1, 1.3, (s * 0.88, 0.35, 0), 'Black', 0.02)
+    for z in (0.84, -1.86): box('MudFlap', 0.03, 0.3, 0.3, (s * (0.86 if z > 0 else 0.9), 0.28, z), 'Black', 0.012)
+    for zc in (1.33, -1.33):
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.45, minor_radius=0.028, major_segments=40, minor_segments=8, location=G(s * 0.95, 0.37, zc), rotation=(0, math.pi / 2, 0))
+        o = bpy.context.active_object; o.name = 'ArchLip'
+        bm = bmesh.new(); bm.from_mesh(o.data)
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if (o.matrix_world @ v.co).z < 0.36], context='VERTS'); bm.to_mesh(o.data); bm.free()
+        o.data.materials.append(M['Black']); bpy.ops.object.shade_smooth()
+        for c in o.users_collection: c.objects.unlink(o)
+        col.objects.link(o)
+cyl('FuelCap', 0.06, 0.02, (0.955, 0.78, -1.2), 'Chrome', 'x')
+# tail: lamp band with ribs, reversing lights and amber corners; a winged spoiler on stands
 box('TailBand', 1.8, 0.2, 0.03, (0, 0.72, -2.245), 'Brake', 0.01)
 for y in (0.69, 0.75): box('Rib', 1.8, 0.008, 0.02, (0, y, -2.262), 'Black', 0.003)
-box('Spoiler', 1.5, 0.04, 0.12, (0, 0.965, -2.0), 'Black', 0.015)
+for s in (1, -1):
+    box('Reverse', 0.14, 0.09, 0.012, (s * 0.3, 0.72, -2.262), 'Lamp', 0.004)
+    box('RearIndicator', 0.12, 0.17, 0.012, (s * 0.82, 0.72, -2.262), 'Indicator', 0.004)
+    box('EndPlate', 0.02, 0.12, 0.2, (s * 0.76, 1.0, -2.0), 'Black', 0.006)
+    box('Stand', 0.03, 0.08, 0.05, (s * 0.45, 0.94, -2.0), 'Black', 0.006)
+box('Spoiler', 1.5, 0.035, 0.16, (0, 1.0, -2.0), 'Black', 0.012)
 box('LampPod', 1.3, 0.2, 0.16, (0, 0.91, 1.86), 'Black', 0.04)
 for x in (-0.47, -0.16, 0.16, 0.47):
     cyl('PodLamp', 0.085, 0.05, (x, 0.91, 1.95), 'Lamp', 'z')
     cyl('PodRing', 0.1, 0.03, (x, 0.91, 1.945), 'Chrome', 'z')
+    box('PodCross', 0.17, 0.008, 0.008, (x, 0.91, 1.978), 'Chrome', 0.002)
 cyl('Exhaust', 0.055, 0.22, (0.6, 0.3, -2.27), 'Chrome', 'z', 16)
+cyl('ExhaustHole', 0.04, 0.01, (0.6, 0.3, -2.381), 'Black', 'z', 16)
 
 # ---------- export ----------
 if OUT:
