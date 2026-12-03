@@ -1130,7 +1130,7 @@ function drawEditor(){
   document.querySelectorAll('[data-brush]').forEach(b=>b.classList.toggle('on',+b.dataset.brush===ed.brush));
   document.querySelectorAll('[data-biome]').forEach(b=>b.classList.toggle('on',+b.dataset.biome===ed.biome));
   const ok=len>=180;
-  $('#edInfo').innerHTML=(P.length?`${P.length} points · ${Math.round(len)} m${ok?'':' · needs at least 180 m'}<br>`:'')+'Click to add a point (green is the start). Drag a point to move it. Click a point to paint it with the chosen surface. Right-click a point to delete it. Drag empty space to pan, scroll to zoom.';
+  $('#edInfo').innerHTML=(P.length?`${P.length} points · ${Math.round(len)} m${ok?'':' · needs at least 180 m'}<br>`:'')+'Click to add a point (green is the start). Drag a point to move it. Click a point to paint it with the chosen surface. Right-click a point to delete it. Drag empty space to pan, scroll to zoom. Where the road crosses itself, one part becomes a bridge.';
   $('#edDrive').disabled=$('#edShare').disabled=!ok;
 }
 const dprPos=e=>[e.offsetX*(devicePixelRatio||1),e.offsetY*(devicePixelRatio||1)];
