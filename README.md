@@ -24,7 +24,7 @@ Skidline is an original rally game made with three.js. Every stage is built from
 | **Medals** | Gold, silver and bronze times for every stage, plus split times at four checkpoints. |
 | **Challenge links** | After a run, copy a link that carries the stage and your time. |
 | **Track editor** | Draw your own stage point by point, paint each part tarmac, gravel or snow, then test drive and share it. |
-| **Car** | An early-80s box-flared rally coupé in five colours. |
+| **Car** | An early-80s box-flared rally coupé in five colours, modelled in Blender. |
 
 <p align="center">
   <img src="docs/menu.png" alt="The menu: today's stage, a stage code box, car colours and the controls" width="49%">
@@ -64,6 +64,8 @@ To host your own copy, put this folder in a public GitHub repository, then Setti
 | `index.html` | the page: menus, results screen and track editor layout |
 | `styles/game.css` | colours, type and layout of the menus and HUD |
 | `js/game.js` | the game: stage generation, physics, rendering, sound and editor |
+| `models/car.glb` | the car body, a 3D model made in Blender |
+| `tools/build_car.py` | the Blender script that builds and exports the car (`blender --background --python tools/build_car.py`) |
 | `docs/` | the images on this page |
 
 three.js (version 0.160) loads from the jsDelivr CDN, so there is nothing to install.
