@@ -688,7 +688,7 @@ function buildStage(tr){
     for(let k=i-6;k<=i+6;k++){const off=W+2.7,x=px[k]+tz[k]*off*s,z=pz[k]-tx[k]*off*s;
       bales.push({x,y:groundY(x,z,1)+0.2,z,s:1,ry:Math.atan2(tx[k],tz[k])+(r()-0.5)*0.12,c:new THREE.Color(0xd6bd72).offsetHSL((r()-0.5)*0.02,0,(r()-0.5)*0.08)}); solid(x,z,0.6)}
   }
-  instanced(sceneryGeo('Bale')??organic(new RoundedBoxGeometry(0.55,0.42,1.15,2,0.07),0.03,31),vmat(0xffffff,!!sceneryGeo('Bale')),bales);
+  instanced(sceneryGeo('Bale')??organic(new RoundedBoxGeometry(0.55,0.42,1.15,2,0.07),0.03,31),Object.assign(vmat(0xffffff,!!sceneryGeo('Bale')),{name:'bale'}),bales);
   // start area: event gazebos and a row of flags, so the stage opens like an event rather than a test scene
   const at=(k,off,s)=>[px[k]+tz[k]*off*s,pz[k]-tx[k]*off*s], flagC=[0xff7a1a,0x1c1e22,0xf2eee6].map(c=>new THREE.Color(c));
   for(const [k,s,col] of[[tr.start-2,-1,0x1c1e22],[tr.start+4,-1,0xf2eee6],[tr.start+1,1,0x1c1e22]]){
@@ -877,7 +877,7 @@ function numberTexture(plate){   // plate: the white door panel; without it, jus
   add(rbox(1.3,0.2,0.16,0.04),black,0,0.92,1.86);
   for(const x of[-0.47,-0.16,0.16,0.47]){add(new THREE.CylinderGeometry(0.085,0.085,0.05,20).rotateX(Math.PI/2),lamp,x,0.92,1.95);add(new THREE.TorusGeometry(0.085,0.014,6,20),chrome,x,0.92,1.97)}
   const roofNum=new THREE.Mesh(new THREE.PlaneGeometry(0.7,0.7),new THREE.MeshStandardMaterial({map:numberTexture(false),transparent:true,roughness:0.4}));
-  roofNum.rotation.set(-Math.PI/2,0,Math.PI); roofNum.position.set(0,1.356,-0.31); body.add(roofNum);   // reads upright from behind
+  roofNum.rotation.set(-Math.PI/2,0,Math.PI); roofNum.position.set(0,1.378,-0.31); body.add(roofNum);   // reads upright from behind
   add(new THREE.TorusGeometry(0.05,0.013,6,14),new THREE.MeshStandardMaterial({color:0xff7a1a,roughness:0.5}),-0.62,0.32,2.3);   // tow hook
   add(new THREE.CylinderGeometry(0.055,0.055,0.22,12).rotateX(Math.PI/2),chrome,0.6,0.32,-2.27);   // exhaust
   // wheels: tyre with rounded shoulders; light rims with six spokes in front of a dark dish

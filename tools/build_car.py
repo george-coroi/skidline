@@ -50,12 +50,12 @@ def deck(z):  # top of the body along its length: bonnet rises to the cowl, a fl
         if zb <= z <= za: return lerp(ya, yb, (za - z) / (za - zb))
     return pts[-1][1]
 def half_width(z):   # box flares front and rear, slimmer doors between, with sloped ends
-    if z >= 0.80 or z <= -0.86: base = 0.95
-    elif z >= 0.62: base = lerp(0.875, 0.95, (z - 0.62) / 0.18)
-    elif z <= -0.62: base = lerp(0.875, 0.95, (-0.62 - z) / 0.24)
+    if z >= 0.76 or z <= -0.80: base = 0.98   # squared-off box arches that stand proud of the doors
+    elif z >= 0.66: base = lerp(0.875, 0.98, (z - 0.66) / 0.10)
+    elif z <= -0.66: base = lerp(0.875, 0.98, (-0.66 - z) / 0.14)
     else: base = 0.875
-    if z > 2.16: base = lerp(0.95, 0.91, (z - 2.16) / 0.08)     # nearly square nose corners
-    if z < -2.16: base = lerp(0.95, 0.91, (-2.16 - z) / 0.08)
+    if z > 2.16: base = lerp(0.98, 0.94, (z - 2.16) / 0.08)     # nearly square nose corners
+    if z < -2.16: base = lerp(0.98, 0.94, (-2.16 - z) / 0.08)
     return base
 def bottom(z):
     return 0.30 if -2.12 < z < 2.12 else lerp(0.30, 0.38, (abs(z) - 2.12) / 0.12)
@@ -96,11 +96,9 @@ def slab(name, w, length, thick, at, pitch=0.0, m='Black', yaw=0.0):
 cuts = []
 for s in (1, -1):
     for z in (0.60, -0.60): cuts.append(slab('Gap', 0.06, 0.009, 0.6, (s * 0.88, 0.66, z)))          # door front and rear shut lines
-    cuts.append(slab('Gap', 0.06, 0.009, 0.6, (s * 0.95, 0.66, -0.98)))                               # rear quarter panel seam
+    cuts.append(slab('Gap', 0.06, 0.009, 0.6, (s * 0.98, 0.66, -0.98)))                               # rear quarter panel seam
     bon = math.atan2(0.875 - 0.825, 2.05 - 0.98)
     cuts.append(slab('Gap', 0.009, 1.2, 0.04, (s * 0.80, deck(1.55) - 0.028, 1.55), bon))              # bonnet sides
-    cuts.append(slab('Gap', 0.009, 0.5, 0.04, (s * 0.80, 0.935 - 0.028, -1.98)))                        # boot lid sides
-cuts.append(slab('Gap', 1.6, 0.009, 0.05, (0, 0.95 - 0.01, -1.74)))                                     # boot lid front edge
 cuts.append(slab('Gap', 1.6, 0.009, 0.05, (0, deck(2.08) - 0.01, 2.08), bon))                          # bonnet front edge
 bpy.ops.object.select_all(action='DESELECT')
 for c in cuts: c.select_set(True)
@@ -110,8 +108,8 @@ if hasattr(m, 'material_mode'): m.material_mode = 'TRANSFER'
 gaps.hide_set(True); gaps.hide_render = True
 
 # ---------- glasshouse: upright screen, flat roof, long rear window; sides lean in ----------
-def cw(y): return 0.80 - (y - 0.885) * 0.24           # half width of the cabin at height y (slight tumblehome: boxy cabin)
-prof = [(0.98, 0.875), (0.30, 1.34), (-0.45, 1.35), (-0.92, 1.36), (-1.52, 0.95)]   # a more upright screen and rear window (notchback)   # (z, y) along the top
+def cw(y): return 0.82 - (y - 0.885) * 0.15           # half width of the cabin at height y (slight tumblehome: boxy cabin)
+prof = [(0.98, 0.875), (0.36, 1.36), (-0.45, 1.37), (-1.62, 1.355), (-2.1, 0.97)]   # hatchback: the roof runs back flat, then a steep glass hatch   # a more upright screen and rear window (notchback)   # (z, y) along the top
 base_b = lambda z: lerp(0.875, 0.95, (0.98 - z) / 2.68)
 bm = bmesh.new()
 top = [[bm.verts.new(G(s * cw(y), y, z)) for s in (1, -1)] for z, y in prof]
@@ -182,14 +180,14 @@ for s in (1, -1):
         z = 1.31 + k * 0.07; slab('Louvre', 0.28, 0.02, 0.012, (s * 0.38, deck(z) + 0.006, z), bon + 0.35, 'Paint')
     cyl('BonnetPin', 0.022, 0.02, (s * 0.6, deck(2.0) - 0.004, 2.0), 'Chrome', 'y')
 # windscreen: a dark sun strip along the top and two wipers resting at the bottom
-scr = math.atan2(1.34 - 0.875, 0.98 - 0.30); nrm = (math.cos(scr), math.sin(scr))   # screen tilt; its outward normal in (y, z)
-at = lambda t, off: (0.875 + (1.34 - 0.875) * t + nrm[0] * off, 0.98 - (0.98 - 0.30) * t + nrm[1] * off)
+scr = math.atan2(1.36 - 0.875, 0.98 - 0.36); nrm = (math.cos(scr), math.sin(scr))   # screen tilt; its outward normal in (y, z)
+at = lambda t, off: (0.875 + (1.36 - 0.875) * t + nrm[0] * off, 0.98 - (0.98 - 0.36) * t + nrm[1] * off)
 y, z = at(0.86, 0.004); slab('SunStrip', 2 * cw(1.28) - 0.12, 0.15, 0.006, (0, y, z), scr, 'Black')
 for x in (0.28, -0.22):
     y, z = at(0.07, 0.012); slab('Wiper', 0.5, 0.014, 0.012, (x, y, z), scr, 'Black', 0.12)
 # roof: chrome drip rails and an aerial
-for s in (1, -1): box('Drip', 0.016, 0.016, 1.05, (s * (cw(1.335) + 0.004), 1.335, -0.31), 'Chrome', 0.004)
-cyl('AerialBase', 0.02, 0.03, (-0.45, 1.37, -0.72), 'Black', 'y'); cyl('Aerial', 0.005, 0.75, (-0.45, 1.74, -0.72), 'Black', 'y', 8)
+for s in (1, -1): box('Drip', 0.016, 0.016, 1.95, (s * (cw(1.355) + 0.004), 1.355, -0.63), 'Chrome', 0.004)
+cyl('AerialBase', 0.02, 0.03, (-0.45, 1.385, -0.72), 'Black', 'y'); cyl('Aerial', 0.005, 0.75, (-0.45, 1.76, -0.72), 'Black', 'y', 8)
 # sides: mirrors with glass, door handles, sills, a fuel cap, mud flaps behind every wheel, black lips round the arches
 for s in (1, -1):
     box('Mirror', 0.09, 0.1, 0.16, (s * 0.92, 1.0, 0.86), 'Black', 0.035)
@@ -197,25 +195,26 @@ for s in (1, -1):
     box('MirrorArm', 0.08, 0.03, 0.04, (s * 0.85, 0.95, 0.86), 'Black', 0.01)
     box('Handle', 0.03, 0.03, 0.12, (s * 0.885, 0.82, -0.42), 'Chrome', 0.01)
     box('Sill', 0.05, 0.1, 1.3, (s * 0.88, 0.35, 0), 'Black', 0.02)
-    for z in (0.84, -1.86): box('MudFlap', 0.03, 0.3, 0.3, (s * (0.86 if z > 0 else 0.9), 0.28, z), 'Black', 0.012)
+    for z in (0.84, -1.86): box('MudFlap', 0.03, 0.3, 0.3, (s * (0.86 if z > 0 else 0.93), 0.28, z), 'Black', 0.012)
     for zc in (1.33, -1.33):
-        bpy.ops.mesh.primitive_torus_add(major_radius=0.45, minor_radius=0.028, major_segments=40, minor_segments=8, location=G(s * 0.95, 0.37, zc), rotation=(0, math.pi / 2, 0))
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.45, minor_radius=0.028, major_segments=40, minor_segments=8, location=G(s * 0.98, 0.37, zc), rotation=(0, math.pi / 2, 0))
         o = bpy.context.active_object; o.name = 'ArchLip'
         bm = bmesh.new(); bm.from_mesh(o.data)
         bmesh.ops.delete(bm, geom=[v for v in bm.verts if (o.matrix_world @ v.co).z < 0.36], context='VERTS'); bm.to_mesh(o.data); bm.free()
         o.data.materials.append(M['Black']); bpy.ops.object.shade_smooth()
         for c in o.users_collection: c.objects.unlink(o)
         col.objects.link(o)
-cyl('FuelCap', 0.06, 0.02, (0.955, 0.78, -1.2), 'Chrome', 'x')
+cyl('FuelCap', 0.06, 0.02, (0.985, 0.78, -1.2), 'Chrome', 'x')
 # tail: lamp band with ribs, reversing lights and amber corners; a winged spoiler on stands
 box('TailBand', 1.8, 0.2, 0.03, (0, 0.72, -2.245), 'Brake', 0.01)
 for y in (0.69, 0.75): box('Rib', 1.8, 0.008, 0.02, (0, y, -2.262), 'Black', 0.003)
 for s in (1, -1):
     box('Reverse', 0.14, 0.09, 0.012, (s * 0.3, 0.72, -2.262), 'Lamp', 0.004)
     box('RearIndicator', 0.12, 0.17, 0.012, (s * 0.82, 0.72, -2.262), 'Indicator', 0.004)
-    box('EndPlate', 0.02, 0.12, 0.2, (s * 0.76, 1.0, -2.0), 'Black', 0.006)
-    box('Stand', 0.03, 0.08, 0.05, (s * 0.45, 0.94, -2.0), 'Black', 0.006)
-box('Spoiler', 1.5, 0.035, 0.16, (0, 1.0, -2.0), 'Black', 0.012)
+    box('EndPlate', 0.02, 0.1, 0.3, (s * 0.71, 1.39, -1.72), 'Black', 0.008)   # modern rally roof wing over the hatch
+slab('Spoiler', 1.44, 0.3, 0.03, (0, 1.41, -1.74), 0.08, 'Black')
+slab('Gurney', 1.44, 0.015, 0.035, (0, 1.42, -1.88), 0, 'Black')
+box('Diffuser', 1.5, 0.05, 0.3, (0, 0.3, -2.18), 'Black', 0.01)
 box('LampPod', 1.3, 0.2, 0.16, (0, 0.91, 1.86), 'Black', 0.04)
 for x in (-0.47, -0.16, 0.16, 0.47):
     cyl('PodLamp', 0.085, 0.05, (x, 0.91, 1.95), 'Lamp', 'z')
