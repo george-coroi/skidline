@@ -858,8 +858,8 @@ function numberTexture(plate){   // plate: the white door panel; without it, jus
     sidePoly(s,[[-0.4,0.9],[-0.42,1.3],[-0.49,1.3],[-0.47,0.9]],black,0.006);                   // blacked-out B pillar
     sidePoly(s,[[0.86,0.88],[-1.3,0.93],[-1.3,0.955],[0.84,0.905]],black,0.006);                 // rubber window line
     add(rbox(0.06,0.12,1.3,0.02),black,s*0.875,0.38,0);                                         // sills between the flares
-    add(new THREE.BoxGeometry(0.03,0.28,1.3),mudMat,s*0.89,0.52,0);                             // mud builds up here
-    const door=new THREE.Mesh(new THREE.PlaneGeometry(0.46,0.46),doorMat); door.position.set(s*0.879,0.62,-0.05); door.rotation.y=s*Math.PI/2; body.add(door);
+    add(new THREE.BoxGeometry(0.03,0.26,1.1),mudMat,s*0.878,0.5,0.1);                             // mud builds up here
+    const door=new THREE.Mesh(new THREE.PlaneGeometry(0.46,0.46),doorMat); door.position.set(s*0.876,0.62,0.1); door.rotation.y=s*Math.PI/2; body.add(door);
     add(rbox(0.1,0.03,0.03,0.01),black,s*0.87,0.82,-0.42);                                       // door handle
     add(rbox(0.07,0.1,0.15,0.03),black,s*0.84,0.99,0.86);                                          // mirrors
     for(const x of[0.4,0.64])add(rbox(0.2,0.14,0.03,0.01),lamp,s*x,0.66,2.24);                   // twin rectangular headlamps each side
@@ -877,7 +877,7 @@ function numberTexture(plate){   // plate: the white door panel; without it, jus
   add(rbox(1.3,0.2,0.16,0.04),black,0,0.92,1.86);
   for(const x of[-0.47,-0.16,0.16,0.47]){add(new THREE.CylinderGeometry(0.085,0.085,0.05,20).rotateX(Math.PI/2),lamp,x,0.92,1.95);add(new THREE.TorusGeometry(0.085,0.014,6,20),chrome,x,0.92,1.97)}
   const roofNum=new THREE.Mesh(new THREE.PlaneGeometry(0.7,0.7),new THREE.MeshStandardMaterial({map:numberTexture(false),transparent:true,roughness:0.4}));
-  roofNum.rotation.set(-Math.PI/2,0,Math.PI); roofNum.position.set(0,1.438,-0.31); body.add(roofNum);   // reads upright from behind
+  roofNum.rotation.set(-Math.PI/2,0,Math.PI); roofNum.position.set(0,1.372,-0.31); body.add(roofNum);   // reads upright from behind
   add(new THREE.TorusGeometry(0.05,0.013,6,14),new THREE.MeshStandardMaterial({color:0xff7a1a,roughness:0.5}),-0.62,0.32,2.3);   // tow hook
   add(new THREE.CylinderGeometry(0.055,0.055,0.22,12).rotateX(Math.PI/2),chrome,0.6,0.32,-2.27);   // exhaust
   // wheels: tyre with rounded shoulders; light rims with six spokes in front of a dark dish

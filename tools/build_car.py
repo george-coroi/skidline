@@ -1,5 +1,5 @@
 # Builds the Skidline rally car in Blender and exports it to models/car.glb.
-# Early-80s box-flared rally coupe in the spirit of the Audi Quattro (no badges or branding).
+# A short, square three-door rally hatch with early-80s box flares (no badges or branding).
 # Run in a Blender window (Scripting tab > Run) or headless:
 #   blender --background --python tools/build_car.py
 # Game axes: x across (+x = car's left), y up, z forward. Blender is z-up, so a game point (x, y, z) is Blender (x, -z, y);
@@ -41,51 +41,113 @@ def bevel(o, width=0.015, segs=3, angle=35):
     b.angle_limit = math.radians(angle); b.harden_normals = True; b.profile = 0.6
     return b
 
-# ---------- lower body: lofted cross-sections ----------
-# each station: z, half width, bottom, shoulder height, deck height at the centre line
+# ---------- body: one shell lofted from cross-sections along the car, then subdivided ----------
+# Every cross-section has the same points: underside, sill, a gently bulging side, the shoulder, then five points that lie on the
+# bonnet or boot (u = 0) or rise to form the window line, roof rail and roof (u = 1). Between the two the windscreen and the
+# hatch form by themselves. Subdivision rounds it like a pressed steel body; creases keep the shoulder, sills and glass edges crisp.
+from mathutils import Vector, Matrix
 def lerp(a, b, t): return a + (b - a) * t
-def deck(z):  # top of the body along its length: bonnet rises to the cowl, a flat waist under the cabin, the boot lid behind
-    pts = [(2.24, 0.80), (2.20, 0.835), (2.05, 0.845), (0.98, 0.875), (-1.70, 0.95), (-2.16, 0.95), (-2.24, 0.91)]   # a flat bonnet and boot with square ends
-    for (za, ya), (zb, yb) in zip(pts, pts[1:]):
-        if zb <= z <= za: return lerp(ya, yb, (za - z) / (za - zb))
+def smooth(t): t = max(0.0, min(1.0, t)); return t * t * (3 - 2 * t)
+def pl(pts, z):   # piecewise linear through (z, value), listed front to back
+    if z >= pts[0][0]: return pts[0][1]
+    for (za, va), (zb, vb) in zip(pts, pts[1:]):
+        if zb <= z <= za: return lerp(va, vb, (za - z) / (za - zb))
     return pts[-1][1]
-def half_width(z):   # box flares front and rear, slimmer doors between, with sloped ends
-    if z >= 0.76 or z <= -0.80: base = 0.98   # squared-off box arches that stand proud of the doors
-    elif z >= 0.66: base = lerp(0.875, 0.98, (z - 0.66) / 0.10)
-    elif z <= -0.66: base = lerp(0.875, 0.98, (-0.66 - z) / 0.14)
-    else: base = 0.875
-    if z > 2.16: base = lerp(0.98, 0.94, (z - 2.16) / 0.08)     # nearly square nose corners
-    if z < -2.16: base = lerp(0.98, 0.94, (-2.16 - z) / 0.08)
-    return base
-def bottom(z):
-    return 0.30 if -2.12 < z < 2.12 else lerp(0.30, 0.38, (abs(z) - 2.12) / 0.12)
 
-stations = [2.24, 2.22, 2.18, 2.12, 2.0, 1.75, 1.5, 1.33, 1.1, 0.9, 0.80, 0.70, 0.62, 0.3, 0.0, -0.3, -0.62, -0.74, -0.86, -1.1, -1.33, -1.6, -1.70, -1.9, -2.05, -2.12, -2.18, -2.22, -2.24]
-def section(z):
-    hw, b, top = half_width(z), bottom(z), deck(z); sh = top - 0.025
-    half = [(0, b), (hw - 0.04, b), (hw, b + 0.04), (hw, sh - 0.012), (hw - 0.012, sh), (hw * 0.55, top - 0.002)]   # upright sides, a crisp shoulder
-    ring = half + [(0, top)] + [(-x, y) for x, y in reversed(half[1:])]   # right side, crown, left side back down
-    return [G(x, y, z) for x, y in ring]
+ZF, ZR = 2.02, -1.92                     # front and rear faces (the caps sit 0.03 beyond)
+def hw(z):                               # half width at the shoulder: slim doors, squared box flares over both axles
+    f = smooth((z - 0.70) / 0.13) if z > 0 else smooth((-0.70 - z) / 0.15)
+    w = 0.862 + 0.088 * f
+    if z > ZF - 0.14: w -= 0.045 * smooth((z - ZF + 0.14) / 0.14)
+    if z < ZR + 0.14: w -= 0.045 * smooth((ZR + 0.14 - z) / 0.14)
+    return w
+yb = lambda z: pl([(2.05, 0.80), (1.9, 0.835), (1.33, 0.86), (0.80, 0.885), (0.0, 0.905), (-1.33, 0.935), (-1.95, 0.945)], z)   # shoulder / belt: a slight wedge
+ybot = lambda z: pl([(2.05, 0.37), (1.86, 0.29), (-1.78, 0.29), (-1.95, 0.37)], z)
+roof = lambda z: pl([(0.02, 1.345), (-0.6, 1.36), (-1.30, 1.35)], z)
+S0, S1, H0, H1 = 0.80, 0.02, -1.30, -1.80   # windscreen base and top, hatch top and bottom
+def u_of(z):
+    if z >= S0: return 0.0
+    if z > S1: return (S0 - z) / (S0 - S1)
+    if z >= H0: return 1.0
+    return max(0.0, (z - H1) / (H0 - H1))
 
-bm = bmesh.new(); rings = []
-for z in stations: rings.append([bm.verts.new(p) for p in section(z)])
-n = len(rings[0])
-for a, b in zip(rings, rings[1:]):
-    for i in range(n): bm.faces.new((a[i], a[(i + 1) % n], b[(i + 1) % n], b[i]))
-bm.faces.new(rings[0]); bm.faces.new(list(reversed(rings[-1])))
+def half(z):
+    w, b, t, u, R = hw(z), ybot(z), yb(z), u_of(z), roof(z)
+    deck = [(w - 0.075, t + 0.004), (w - 0.11, t + 0.008), (w - 0.16, t + 0.012), (0.42, t + 0.022), (0.0, t + 0.026)]
+    cab = [(0.80, t + 0.012), (0.70, R - 0.03), (0.655, R), (0.34, R + 0.012), (0.0, R + 0.015)]
+    up = [(lerp(d[0], c[0], u), lerp(d[1], c[1], u)) for d, c in zip(deck, cab)]
+    return [(0.0, b), (w - 0.07, b), (w - 0.005, b + 0.07), (w + 0.012, (b + t) / 2), (w, t - 0.05), (w - 0.045, t)] + up
+
+COLS = list(range(11)) + list(range(9, 0, -1))           # ring order: centre bottom, right side up to the roof centre, left side back down
+stations = [2.02, 1.98, 1.9, 1.78, 1.62, 1.45, 1.2, 1.0, 0.86, 0.80, 0.62, 0.42, 0.22, 0.02, -0.15, -0.30, -0.42, -0.60, -0.76, -0.90,
+            -1.05, -1.30, -1.55, -1.72, -1.80, -1.86, -1.92]
+def region(z):
+    if S1 < z < S0: return 'screen'
+    if H1 < z < H0: return 'hatch'
+    if S1 >= z >= H0: return 'cabin'
+    return 'deck'
+P, B, GL, W = 0, 1, 2, 3                                 # material slots: paint, black, glass, white
+def material(band, z):
+    r = region(z)
+    if band <= 1: return B                               # underside and black sills
+    if band <= 4: return P
+    if band == 5: return B if r in ('cabin', 'screen') else P   # rubber seal along the window line
+    if band == 6:
+        if r == 'screen': return GL                      # small front quarter-light
+        if r == 'cabin': return B if -0.42 < z < -0.30 else (P if z < -1.05 else GL)   # black B pillar, broad painted rear pillar
+        return P
+    if band == 7: return P                               # A pillars and roof rails
+    return {'screen': GL, 'hatch': GL, 'cabin': W}.get(r, P)   # windscreen, hatch glass, white roof; bonnet and tail panel
+
+bm = bmesh.new(); crease = bm.edges.layers.float.get('crease_edge') or bm.edges.layers.float.new('crease_edge')
+rings = []
+for z in stations:
+    h = half(z); pts = [h[c] if i <= 10 else (-h[c][0], h[c][1]) for i, c in enumerate(COLS)]
+    rings.append([bm.verts.new(G(x, y, z)) for x, y in pts])
+def cap(z, k, cy):   # a slightly smaller ring beyond each end, so the nose and tail roll over rather than end in a hard edge
+    h = half(z); pts = [h[c] if i <= 10 else (-h[c][0], h[c][1]) for i, c in enumerate(COLS)]
+    return [bm.verts.new(G(x * 0.93, cy + (y - cy) * 0.92, k)) for x, y in pts]
+rings = [cap(stations[0], ZF + 0.03, 0.58)] + rings + [cap(stations[-1], ZR - 0.03, 0.62)]
+zs = [ZF + 0.03] + stations + [ZR - 0.03]
+n = len(COLS)
+for a in range(len(rings) - 1):
+    zm = (zs[a] + zs[a + 1]) / 2
+    for i in range(n):
+        j = (i + 1) % n; band = min(COLS[i], COLS[j])
+        f = bm.faces.new((rings[a][i], rings[a][j], rings[a + 1][j], rings[a + 1][i]))
+        f.material_index = material(band, zm) if 0 < a < len(rings) - 2 else (B if band <= 1 else P)
+for r in (rings[0], rings[-1]): bm.faces.new(r).material_index = P
 bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-body = new_obj('Body', bm, ['Paint', 'Black'])
+for e in bm.edges:
+    fs = e.link_faces
+    if len(fs) == 2 and fs[0].material_index != fs[1].material_index: e[crease] = 1.0
+for a in range(len(rings) - 1):   # crisp shoulder and flare tops, firm sills
+    for i in range(n):
+        e = bm.edges.get((rings[a][i], rings[a + 1][i]))
+        if e and COLS[i] in (4, 5): e[crease] = max(e[crease], 0.75)
+        if e and COLS[i] == 2: e[crease] = max(e[crease], 0.5)
+for r in (rings[1], rings[-2]):
+    for i in range(n): e = bm.edges.get((r[i], r[(i + 1) % n])); e[crease] = max(e[crease], 0.55)
 
-# wheel openings: cut with cylinders whose faces become the black arch liners
-for zc in (1.33, -1.33):
-    bpy.ops.mesh.primitive_cylinder_add(vertices=40, radius=0.43, depth=2.4, location=G(0, 0.37, zc), rotation=(0, math.pi / 2, 0))
-    cut = bpy.context.active_object; cut.name = 'ArchCut'; cut.data.materials.append(M['Black'])
-    m = body.modifiers.new('Arch', 'BOOLEAN'); m.object = cut; m.operation = 'DIFFERENCE'; m.solver = 'EXACT'
+# the inner skin: the cabin walls and headlining, dark, facing inward, so you see a cabin through the glass and not the far side's paint
+ib = bm.copy(); ig = [f for f in ib.faces if f.material_index == GL or not (0.78 > -(sum(v.co.y for v in f.verts) / len(f.verts)) > -1.82)
+                       or min(v.co.z for v in f.verts) < 0.84]
+bmesh.ops.delete(ib, geom=ig, context='FACES')
+for f in ib.faces: f.material_index = 0; f.normal_flip()
+for v in ib.verts: v.co.x *= 0.975; v.co.z = 0.84 + (v.co.z - 0.84) * 0.975
+inner = new_obj('Headlining', ib, ['Black']); inner.modifiers.new('Sub', 'SUBSURF').levels = 2
+
+body = new_obj('Body', bm, ['Paint', 'Black', 'Glass', 'White'])
+sub = body.modifiers.new('Sub', 'SUBSURF'); sub.levels = sub.render_levels = 3; sub.boundary_smooth = 'ALL'
+for zc in (1.33, -1.33):   # wheel openings: the cylinders' faces become the black arch liners
+    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=0.41, depth=2.4, location=G(0, 0.37, zc), rotation=(0, math.pi / 2, 0))
+    cut = bpy.context.active_object; cut.name = 'ArchCut'
+    for k in ('Paint', 'Black'): cut.data.materials.append(M[k])
+    for p in cut.data.polygons: p.material_index = 1   # the liners come out black however the boolean maps materials
+    m = body.modifiers.new('Arch', 'BOOLEAN'); m.object = cut; m.operation = 'DIFFERENCE'; m.solver = 'MANIFOLD'
     if hasattr(m, 'material_mode'): m.material_mode = 'TRANSFER'
     cut.hide_set(True); cut.hide_render = True
-bevel(body, 0.01, 2, 30)
 
-# panel gaps cut into the body (after the bevel, so the gaps stay crisp): door shut lines, bonnet and boot lid outlines
 def slab(name, w, length, thick, at, pitch=0.0, m='Black', yaw=0.0):
     """a box w across, length along the car, thick up; pitch tilts its front end down (radians), yaw turns it"""
     bpy.ops.mesh.primitive_cube_add(size=1, location=G(*at), rotation=(pitch, 0, yaw))
@@ -93,49 +155,22 @@ def slab(name, w, length, thick, at, pitch=0.0, m='Black', yaw=0.0):
     o.data.materials.append(M[m])
     for c in o.users_collection: c.objects.unlink(o)
     col.objects.link(o); return o
+side_x = lambda z, y: hw(z) + 0.012 * max(0.0, 1 - abs(y - (ybot(z) + yb(z)) / 2) / 0.3) - 0.003   # the body side at height y
 cuts = []
-for s in (1, -1):
-    for z in (0.60, -0.60): cuts.append(slab('Gap', 0.06, 0.009, 0.6, (s * 0.88, 0.66, z)))          # door front and rear shut lines
-    cuts.append(slab('Gap', 0.06, 0.009, 0.6, (s * 0.98, 0.66, -0.98)))                               # rear quarter panel seam
-    bon = math.atan2(0.875 - 0.825, 2.05 - 0.98)
-    cuts.append(slab('Gap', 0.009, 1.2, 0.04, (s * 0.80, deck(1.55) - 0.028, 1.55), bon))              # bonnet sides
-cuts.append(slab('Gap', 1.6, 0.009, 0.05, (0, deck(2.08) - 0.01, 2.08), bon))                          # bonnet front edge
+for s in (1, -1):   # door shut lines: a long three-door door, its rear edge at the B pillar
+    for z in (0.66, -0.46): cuts.append(slab('Gap', 0.06, 0.008, 0.6, (s * 0.88, 0.6, z)))
+    cuts.append(slab('Gap', 0.06, 0.6, 0.008, (s * 0.88, 0.315, 0.10)))          # door bottom edge above the sill
+cuts.append(slab('Gap', 1.5, 0.008, 0.03, (0, yb(1.97) + 0.02, 1.97)))            # bonnet front edge
+for s in (1, -1): cuts.append(slab('Gap', 0.008, 1.12, 0.04, (s * 0.69, yb(1.40) + 0.018, 1.40), math.atan2(yb(0.84) - yb(1.96), 1.12)))   # bonnet sides
+cuts.append(slab('Gap', 1.5, 0.008, 0.05, (0, 0.555, ZR - 0.03)))                 # hatch bottom edge on the tail
 bpy.ops.object.select_all(action='DESELECT')
 for c in cuts: c.select_set(True)
 bpy.context.view_layer.objects.active = cuts[0]; bpy.ops.object.join(); gaps = cuts[0]; gaps.name = 'GapCut'
-m = body.modifiers.new('Gaps', 'BOOLEAN'); m.object = gaps; m.operation = 'DIFFERENCE'; m.solver = 'EXACT'; m.use_self = True   # the cutters cross each other
+m = body.modifiers.new('Gaps', 'BOOLEAN'); m.object = gaps; m.operation = 'DIFFERENCE'; m.solver = 'MANIFOLD'; m.use_self = True
 if hasattr(m, 'material_mode'): m.material_mode = 'TRANSFER'
+for k in ('Paint', 'Black'): gaps.data.materials.clear() if k == 'Paint' else None; gaps.data.materials.append(M[k])
+for p in gaps.data.polygons: p.material_index = 1
 gaps.hide_set(True); gaps.hide_render = True
-
-# ---------- glasshouse: upright screen, flat roof, long rear window; sides lean in ----------
-def cw(y): return 0.82 - (y - 0.885) * 0.15           # half width of the cabin at height y (slight tumblehome: boxy cabin)
-prof = [(0.98, 0.875), (0.40, 1.42), (-0.45, 1.43), (-1.52, 1.415), (-1.97, 0.99)]   # hatchback: the roof runs back flat, then a steep glass hatch   # a more upright screen and rear window (notchback)   # (z, y) along the top
-base_b = lambda z: lerp(0.875, 0.95, (0.98 - z) / 2.68)
-bm = bmesh.new()
-top = [[bm.verts.new(G(s * cw(y), y, z)) for s in (1, -1)] for z, y in prof]
-bz = -0.45; bb = [bm.verts.new(G(s * cw(base_b(bz)), base_b(bz), bz)) for s in (1, -1)]   # B pillar foot on the belt line
-faces = {}
-faces['screen'] = bm.faces.new((top[0][0], top[0][1], top[1][1], top[1][0]))
-faces['roof1'] = bm.faces.new((top[1][0], top[1][1], top[2][1], top[2][0]))
-faces['roof2'] = bm.faces.new((top[2][0], top[2][1], top[3][1], top[3][0]))
-faces['rear'] = bm.faces.new((top[3][0], top[3][1], top[4][1], top[4][0]))
-side = {}
-for k, s in ((0, 'R'), (1, 'L')):
-    side['front' + s] = bm.faces.new((top[0][k], top[1][k], top[2][k], bb[k]))
-    side['quarter' + s] = bm.faces.new((bb[k], top[2][k], top[3][k], top[4][k]))
-floor = bm.faces.new((top[0][0], bb[0], top[4][0], top[4][1], bb[1], top[0][1]))   # floor: dark, it shows through the tinted glass
-bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-for f in bm.faces: f.material_index = 0   # paint
-faces['roof1'].material_index = faces['roof2'].material_index = 2   # white roof carries the number
-floor.material_index = 3
-for key, thick in (('screen', 0.05), ('rear', 0.06)):
-    r = bmesh.ops.inset_individual(bm, faces=[faces[key]], thickness=thick, depth=-0.004)
-    faces[key].material_index = 1
-for key, thick in (('frontR', 0.045), ('frontL', 0.045), ('quarterR', 0.10), ('quarterL', 0.10)):   # broad C pillar
-    bmesh.ops.inset_individual(bm, faces=[side[key]], thickness=thick, depth=-0.006)
-    side[key].material_index = 1
-cab = new_obj('Cabin', bm, ['Paint', 'Glass', 'White', 'Black'])
-bevel(cab, 0.007, 2, 25)
 
 # ---------- trim and details ----------
 def box(name, w, h, d, at, m, r=0.02, segs=2):
@@ -152,79 +187,75 @@ def cyl(name, r, depth, at, m, axis='z', verts=24):
     o = bpy.context.active_object; o.name = name; o.data.materials.append(M[m]); bpy.ops.object.shade_smooth()
     for c in o.users_collection: c.objects.unlink(o)
     col.objects.link(o); bevel(o, 0.006, 2, 50); return o
-
-# bumpers with a bright rubbing strip, a splitter under the nose, red tow straps and plain number plates
-for d in (1, -1):
-    box('Bumper', 1.96, 0.22, 0.26, (0, 0.42, d * 2.18), 'Black', 0.05, 3)
-    box('BumperStrip', 1.86, 0.025, 0.012, (0, 0.45, d * 2.312), 'Chrome', 0.004)
-    box('Plate', 0.52, 0.11, 0.012, (0, 0.38, d * 2.316), 'White', 0.006)
-    box('TowStrap', 0.05, 0.14, 0.012, (-0.62, 0.36, d * 2.318), 'Red', 0.004)
-box('Splitter', 1.9, 0.025, 0.2, (0, 0.3, 2.24), 'Black', 0.006)
-# grille: dark recess, chrome slats between the lamps
-box('Grille', 1.56, 0.22, 0.03, (0, 0.62, 2.245), 'Black', 0.008)
-for y in (0.56, 0.6, 0.64, 0.68): box('Slat', 0.5, 0.012, 0.02, (0, y, 2.262), 'Chrome', 0.004)
-# quad headlamps: chrome bezel, lens with a thin divider; amber indicators outboard; fog lamps in the bumper
+FZ = ZF + 0.03   # the nose face
+# nose: a full-width black panel carrying quad square headlamps, a slatted grille and amber corners; a deep black bumper below
+box('NosePanel', 1.62, 0.2, 0.03, (0, 0.655, FZ), 'Black', 0.01)
+for y in (0.615, 0.655, 0.695): box('Slat', 0.42, 0.014, 0.02, (0, y, FZ + 0.016), 'Chrome', 0.004)
 for s in (1, -1):
-    for x in (0.38, 0.6):
-        box('Bezel', 0.215, 0.155, 0.02, (s * x, 0.62, 2.252), 'Chrome', 0.006)
-        box('Headlamp', 0.19, 0.13, 0.02, (s * x, 0.62, 2.262), 'Lamp', 0.012)
-        box('Divider', 0.19, 0.008, 0.008, (s * x, 0.62, 2.273), 'Chrome', 0.002)
-    box('Indicator', 0.1, 0.14, 0.03, (s * 0.765, 0.62, 2.248), 'Indicator', 0.01)
-    cyl('FogRing', 0.07, 0.02, (s * 0.5, 0.4, 2.31), 'Chrome', 'z')
-    cyl('FogLamp', 0.058, 0.02, (s * 0.5, 0.4, 2.318), 'Lamp', 'z')
-# bonnet: two louvred vents and chrome bonnet pins
-bon = math.atan2(0.875 - 0.825, 2.05 - 0.98)
+    for x in (0.34, 0.56):
+        box('Bezel', 0.2, 0.15, 0.02, (s * x, 0.655, FZ + 0.012), 'Chrome', 0.008)
+        box('Headlamp', 0.176, 0.126, 0.02, (s * x, 0.655, FZ + 0.02), 'Lamp', 0.014)
+    box('Indicator', 0.085, 0.15, 0.03, (s * 0.725, 0.655, FZ + 0.006), 'Indicator', 0.01)
+box('Bumper', 1.86, 0.23, 0.2, (0, 0.425, FZ - 0.04), 'Black', 0.07, 4)
+box('BumperLip', 1.7, 0.03, 0.2, (0, 0.30, FZ - 0.02), 'Black', 0.008)
+box('Plate', 0.5, 0.11, 0.012, (0, 0.43, FZ + 0.062), 'White', 0.006)
+box('TowStrap', 0.05, 0.15, 0.012, (-0.48, 0.42, FZ + 0.062), 'Red', 0.004)
 for s in (1, -1):
-    slab('Vent', 0.3, 0.36, 0.012, (s * 0.38, deck(1.45) + 0.0, 1.45), bon, 'Black')
-    for k in range(5):
-        z = 1.31 + k * 0.07; slab('Louvre', 0.28, 0.02, 0.012, (s * 0.38, deck(z) + 0.006, z), bon + 0.35, 'Paint')
-    cyl('BonnetPin', 0.022, 0.02, (s * 0.6, deck(2.0) - 0.004, 2.0), 'Chrome', 'y')
-# windscreen: a dark sun strip along the top and two wipers resting at the bottom
-scr = math.atan2(1.42 - 0.875, 0.98 - 0.40); nrm = (math.cos(scr), math.sin(scr))   # screen tilt; its outward normal in (y, z)
-at = lambda t, off: (0.875 + (1.42 - 0.875) * t + nrm[0] * off, 0.98 - (0.98 - 0.40) * t + nrm[1] * off)
-y, z = at(0.86, 0.004); slab('SunStrip', 2 * cw(1.28) - 0.12, 0.15, 0.006, (0, y, z), scr, 'Black')
-for x in (0.28, -0.22):
-    y, z = at(0.07, 0.012); slab('Wiper', 0.5, 0.014, 0.012, (x, y, z), scr, 'Black', 0.12)
-# roof: chrome drip rails and an aerial
-for s in (1, -1): box('Drip', 0.016, 0.016, 1.88, (s * (cw(1.415) + 0.004), 1.415, -0.56), 'Chrome', 0.004)
-cyl('AerialBase', 0.02, 0.03, (-0.45, 1.445, -0.72), 'Black', 'y'); cyl('Aerial', 0.005, 0.75, (-0.45, 1.82, -0.72), 'Black', 'y', 8)
-# sides: mirrors with glass, door handles, sills, a fuel cap, mud flaps behind every wheel, black lips round the arches
+    cyl('FogRing', 0.068, 0.02, (s * 0.64, 0.43, FZ + 0.058), 'Chrome', 'z'); cyl('FogLamp', 0.056, 0.02, (s * 0.64, 0.43, FZ + 0.064), 'Lamp', 'z')
+# rally lamp pod across the bonnet nose
+py = yb(1.84) + 0.026 + 0.09
+box('LampPod', 1.24, 0.18, 0.14, (0, py, 1.84), 'Black', 0.05)
+for x in (-0.45, -0.15, 0.15, 0.45):
+    cyl('PodLamp', 0.078, 0.04, (x, py, 1.915), 'Lamp', 'z'); cyl('PodRing', 0.09, 0.03, (x, py, 1.91), 'Chrome', 'z')
+    box('PodCross', 0.15, 0.007, 0.007, (x, py, 1.937), 'Chrome', 0.002)
+# bonnet: twin louvred vents and bonnet pins
+bon = math.atan2(yb(0.84) - yb(1.96), 1.12)
 for s in (1, -1):
-    box('Mirror', 0.09, 0.1, 0.16, (s * 0.92, 1.0, 0.86), 'Black', 0.035)
-    box('MirrorGlass', 0.07, 0.075, 0.01, (s * 0.92, 1.0, 0.775), 'Chrome', 0.004)
-    box('MirrorArm', 0.08, 0.03, 0.04, (s * 0.85, 0.95, 0.86), 'Black', 0.01)
-    box('Handle', 0.03, 0.03, 0.12, (s * 0.885, 0.82, -0.42), 'Chrome', 0.01)
-    box('Sill', 0.05, 0.1, 1.3, (s * 0.88, 0.35, 0), 'Black', 0.02)
-    for z in (0.84, -1.86): box('MudFlap', 0.03, 0.3, 0.3, (s * (0.86 if z > 0 else 0.93), 0.28, z), 'Black', 0.012)
+    for k in range(6):
+        z = 1.22 + k * 0.06; slab('Louvre', 0.26, 0.018, 0.014, (s * 0.36, yb(z) + 0.03, z), bon + 0.35, 'Black')
+    cyl('BonnetPin', 0.02, 0.02, (s * 0.55, yb(1.72) + 0.03, 1.72), 'Chrome', 'y')
+# windscreen: sun strip and two wipers parked at the base
+ys0 = yb(S0) + 0.024; scr = math.atan2(roof(S1) + 0.015 - ys0, S0 - S1); nrm = (math.cos(scr), math.sin(scr))
+at = lambda t, off: (ys0 + (roof(S1) + 0.015 - ys0) * t + nrm[0] * off, S0 - (S0 - S1) * t + nrm[1] * off)
+y, z = at(0.85, 0.003); slab('SunStrip', 1.24, 0.15, 0.005, (0, y, z), scr, 'Black')
+for x in (0.26, -0.24):
+    y, z = at(0.06, 0.014); slab('Wiper', 0.5, 0.014, 0.012, (x, y, z), scr, 'Black', 0.12)
+# roof: aerial and a small roof scoop
+cyl('AerialBase', 0.02, 0.03, (-0.4, roof(-0.9) + 0.03, -0.9), 'Black', 'y'); cyl('Aerial', 0.005, 0.75, (-0.4, roof(-0.9) + 0.4, -0.9), 'Black', 'y', 8)
+# sides: mirrors, door handles, fuel filler, mud flaps, black arch lips
+for s in (1, -1):
+    box('MirrorArm', 0.07, 0.03, 0.05, (s * 0.85, 0.955, 0.64), 'Black', 0.01)
+    box('Mirror', 0.1, 0.1, 0.16, (s * 0.92, 0.985, 0.62), 'Black', 0.035)
+    box('MirrorGlass', 0.075, 0.07, 0.01, (s * 0.92, 0.985, 0.536), 'Chrome', 0.003)
+    box('Handle', 0.03, 0.03, 0.13, (s * (side_x(-0.3, 0.8) + 0.006), 0.8, -0.3), 'Black', 0.01)
+    for z in (0.86, -1.80): box('MudFlap', 0.03, 0.3, 0.32, (s * (hw(z) - 0.04), 0.27, z), 'Black', 0.012)
     for zc in (1.33, -1.33):
-        bpy.ops.mesh.primitive_torus_add(major_radius=0.45, minor_radius=0.028, major_segments=40, minor_segments=8, location=G(s * 0.98, 0.37, zc), rotation=(0, math.pi / 2, 0))
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.415, minor_radius=0.024, major_segments=48, minor_segments=8, location=G(s * (hw(zc) + 0.004), 0.37, zc), rotation=(0, math.pi / 2, 0))
         o = bpy.context.active_object; o.name = 'ArchLip'
-        bm = bmesh.new(); bm.from_mesh(o.data)
-        bmesh.ops.delete(bm, geom=[v for v in bm.verts if (o.matrix_world @ v.co).z < 0.36], context='VERTS'); bm.to_mesh(o.data); bm.free()
+        lb = bmesh.new(); lb.from_mesh(o.data)
+        bmesh.ops.delete(lb, geom=[v for v in lb.verts if (o.matrix_world @ v.co).z < 0.31], context='VERTS'); lb.to_mesh(o.data); lb.free()
         o.data.materials.append(M['Black']); bpy.ops.object.shade_smooth()
         for c in o.users_collection: c.objects.unlink(o)
         col.objects.link(o)
-cyl('FuelCap', 0.06, 0.02, (0.985, 0.78, -1.2), 'Chrome', 'x')
-# tail: lamp band with ribs, reversing lights and amber corners; a winged spoiler on stands
-box('TailBand', 1.8, 0.2, 0.03, (0, 0.72, -2.245), 'Brake', 0.01)
-for y in (0.69, 0.75): box('Rib', 1.8, 0.008, 0.02, (0, y, -2.262), 'Black', 0.003)
+for s in (1, -1): box('RubStrip', 0.02, 0.045, 1.08, (s * (side_x(0.1, 0.42) + 0.006), 0.42, 0.1), 'Black', 0.01)   # rubbing strip along the door
+cyl('FuelCap', 0.055, 0.02, (side_x(-0.98, 0.78) + 0.008, 0.78, -0.98), 'Chrome', 'x')
+# tail: light band with ribs across the tail panel, reversing lights, plate, deep bumper, diffuser, exhaust, roof wing
+RZ = ZR - 0.03
+box('TailBand', 1.6, 0.16, 0.03, (0, 0.79, RZ), 'Brake', 0.01)
+for y in (0.765, 0.815): box('Rib', 1.6, 0.007, 0.02, (0, y, RZ - 0.016), 'Black', 0.003)
 for s in (1, -1):
-    box('Reverse', 0.14, 0.09, 0.012, (s * 0.3, 0.72, -2.262), 'Lamp', 0.004)
-    box('RearIndicator', 0.12, 0.17, 0.012, (s * 0.82, 0.72, -2.262), 'Indicator', 0.004)
-    box('EndPlate', 0.02, 0.1, 0.3, (s * 0.7, 1.45, -1.6), 'Black', 0.008)   # modern rally roof wing over the hatch
-slab('Spoiler', 1.42, 0.3, 0.03, (0, 1.47, -1.62), 0.08, 'Black')
-slab('Gurney', 1.42, 0.015, 0.035, (0, 1.48, -1.76), 0, 'Black')
-box('Diffuser', 1.5, 0.05, 0.3, (0, 0.3, -2.18), 'Black', 0.01)
-box('LampPod', 1.3, 0.2, 0.16, (0, 0.91, 1.86), 'Black', 0.04)
-for x in (-0.47, -0.16, 0.16, 0.47):
-    cyl('PodLamp', 0.085, 0.05, (x, 0.91, 1.95), 'Lamp', 'z')
-    cyl('PodRing', 0.1, 0.03, (x, 0.91, 1.945), 'Chrome', 'z')
-    box('PodCross', 0.17, 0.008, 0.008, (x, 0.91, 1.978), 'Chrome', 0.002)
-cyl('Exhaust', 0.055, 0.22, (0.6, 0.3, -2.27), 'Chrome', 'z', 16)
-cyl('ExhaustHole', 0.04, 0.01, (0.6, 0.3, -2.381), 'Black', 'z', 16)
+    box('Reverse', 0.13, 0.08, 0.012, (s * 0.27, 0.79, RZ - 0.018), 'Lamp', 0.004)
+    box('RearIndicator', 0.1, 0.16, 0.012, (s * 0.74, 0.79, RZ - 0.018), 'Indicator', 0.004)
+box('RearPlate', 0.5, 0.11, 0.012, (0, 0.63, RZ - 0.006), 'White', 0.006)
+box('RearBumper', 1.86, 0.23, 0.2, (0, 0.425, RZ + 0.04), 'Black', 0.07, 4)
+box('Diffuser', 1.3, 0.05, 0.3, (0, 0.30, RZ + 0.02), 'Black', 0.01)
+for x in (-0.4, -0.13, 0.13, 0.4): box('Fin', 0.012, 0.1, 0.26, (x, 0.30, RZ + 0.0), 'Black', 0.003)
+cyl('Exhaust', 0.055, 0.2, (0.56, 0.32, RZ - 0.05), 'Chrome', 'z', 16); cyl('ExhaustHole', 0.04, 0.01, (0.56, 0.32, RZ - 0.151), 'Black', 'z', 16)
+wy = roof(H0) + 0.075
+for s in (1, -1): box('EndPlate', 0.02, 0.11, 0.3, (s * 0.66, wy - 0.02, H0 - 0.1), 'Black', 0.008)
+slab('Wing', 1.36, 0.3, 0.03, (0, wy, H0 - 0.1), 0.07, 'Black'); slab('Gurney', 1.36, 0.015, 0.035, (0, wy + 0.012, H0 - 0.245), 0, 'Black')
 
-# ---------- interior, seen through the tinted glass: seats, a crew in helmets, a roll cage, the dashboard and wheel ----------
-from mathutils import Vector
+# ---------- interior, seen through the tinted glass: floor, seats, a crew in helmets, a roll cage, the dashboard and wheel ----------
 def tube(name, p0, p1, r, m):
     a, b = Vector(G(*p0)), Vector(G(*p1)); d = b - a
     bpy.ops.mesh.primitive_cylinder_add(radius=r, depth=d.length, vertices=10, location=(a + b) / 2, rotation=d.to_track_quat('Z', 'Y').to_euler())
@@ -237,32 +268,23 @@ def ball(name, r, at, m, sz=(1, 1, 1)):
     o.data.materials.append(M[m]); bpy.ops.object.shade_smooth()
     for c in o.users_collection: c.objects.unlink(o)
     col.objects.link(o); return o
-box('Dash', 1.36, 0.1, 0.22, (0, 0.97, 0.72), 'Black', 0.02)
-box('Floor', 1.5, 0.02, 2.3, (0, 0.965, -0.4), 'Black', 0)   # covers the painted body deck under the glass
+box('Floor', 1.62, 0.02, 2.6, (0, 0.85, -0.5), 'Black', 0)
+box('Dash', 1.4, 0.12, 0.26, (0, 0.95, 0.6), 'Black', 0.02)
 for s, who in ((1, 'Driver'), (-1, 'CoDriver')):   # +x is the car's left: driver on the left
     x = s * 0.36
-    box(who + 'SeatBack', 0.44, 0.38, 0.1, (x, 1.06, -0.5), 'Black', 0.04)
-    box(who + 'Body', 0.36, 0.22, 0.24, (x, 1.0, -0.32), 'Red', 0.06)
-    ball(who + 'Helmet', 0.1, (x, 1.2, -0.3), 'White', (1, 1.05, 1.08))
-    box(who + 'Visor', 0.13, 0.05, 0.02, (x, 1.2, -0.2), 'Glass', 0.01)
-bpy.ops.mesh.primitive_torus_add(major_radius=0.12, minor_radius=0.014, major_segments=24, minor_segments=8, location=G(0.36, 1.07, 0.5), rotation=(math.radians(60), 0, 0))
+    box(who + 'SeatBack', 0.44, 0.4, 0.1, (x, 1.04, -0.55), 'Black', 0.04)
+    box(who + 'Body', 0.36, 0.22, 0.24, (x, 0.98, -0.36), 'Red', 0.06)
+    ball(who + 'Helmet', 0.1, (x, 1.16, -0.34), 'White', (1, 1.05, 1.08))
+    box(who + 'Visor', 0.13, 0.05, 0.02, (x, 1.16, -0.24), 'Glass', 0.01)
+bpy.ops.mesh.primitive_torus_add(major_radius=0.12, minor_radius=0.014, major_segments=24, minor_segments=8, location=G(0.36, 1.03, 0.42), rotation=(math.radians(60), 0, 0))
 o = bpy.context.active_object; o.name = 'Wheel'; o.data.materials.append(M['Black'])
 for c in o.users_collection: c.objects.unlink(o)
 col.objects.link(o)
 for sx in (1, -1):   # cage: main hoop behind the seats, bars along the roof to the screen pillars
-    tube('CageHoop', (sx * 0.62, 0.88, -0.66), (sx * 0.6, 1.36, -0.66), 0.022, 'White')
-    tube('CageRoof', (sx * 0.6, 1.36, -0.66), (sx * 0.6, 1.36, 0.32), 0.022, 'White')
-tube('CageTop', (0.6, 1.36, -0.66), (-0.6, 1.36, -0.66), 0.022, 'White')
-tube('CageDiag', (0.6, 1.36, -0.66), (-0.62, 0.9, -0.66), 0.02, 'White')
-
-# ---------- hot-hatch proportions: everything behind the rear wheel is squeezed to half its length and the nose shortened, so the car is short and square ----------
-dg = bpy.context.evaluated_depsgraph_get()
-for o in [o for o in col.objects if o.type == 'MESH' and o.visible_get()]:
-    me = bpy.data.meshes.new_from_object(o.evaluated_get(dg)); o.modifiers.clear(); o.data = me; mw = o.matrix_world; inv = mw.inverted()
-    for v in me.vertices:
-        w = mw @ v.co; gz = -w.y
-        if gz < -1.75: w.y = -(-1.75 + (gz + 1.75) * 0.5); v.co = inv @ w
-        elif gz > 1.8: w.y = -(1.8 + (gz - 1.8) * 0.6); v.co = inv @ w   # and a short nose
+    tube('CageHoop', (sx * 0.62, 0.86, -0.72), (sx * 0.6, 1.29, -0.72), 0.022, 'White')
+    tube('CageRoof', (sx * 0.6, 1.29, -0.72), (sx * 0.6, 1.29, 0.1), 0.022, 'White')
+tube('CageTop', (0.6, 1.29, -0.72), (-0.6, 1.29, -0.72), 0.022, 'White')
+tube('CageDiag', (0.6, 1.29, -0.72), (-0.62, 0.88, -0.72), 0.02, 'White')
 
 # ---------- export ----------
 if OUT:
