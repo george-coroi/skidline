@@ -520,7 +520,7 @@ function buildStage(tr){
   // the steep rock bare; the Canyon stays sparse
   const wn=perlin(hashStr(tr.code+'/woods')), baseY=py.reduce((a,b)=>a+b,0)/py.length;
   const slopeAt=(x,z)=>Math.hypot(terrainY(x+3,z)-terrainY(x-3,z),terrainY(x,z+3)-terrainY(x,z-3))/6;
-  const woods=(x,z)=>{let p=clamp(wn(x/240,z/240)*2.6+0.25+0.35*wn(x/70+9,z/70),0,1);
+  const woods=(x,z)=>{let p=clamp(wn(x/240,z/240)*2.6+(biome.name==='Forest'?0.42:0.25)+0.35*wn(x/70+9,z/70),0,1);
     if(biome.name==='Alpine')p*=clamp(1-(terrainY(x,z)-baseY-14)/18,0,1)*clamp(1-(slopeAt(x,z)-0.45)*3,0,1);
     return biome.blob?0.12+0.25*p:p};
   // trees start further back and stay smaller near the road, so they don't block the high camera; two kinds per biome
@@ -643,6 +643,13 @@ function buildStage(tr){
   const rockMat=new THREE.MeshStandardMaterial({name:'rock',color:0xffffff,vertexColors:!!rockGeo,roughness:0.85,flatShading:!rockGeo});
   instanced(rockGeo??organic(new THREE.IcosahedronGeometry(1,1),0.28,11),rockMat,rocks.filter((t,i)=>!rockGeo||i%2===0)); instanced(rock2,rockMat,rocks.filter((t,i)=>rockGeo&&i%2===1));
   rocks.forEach(t=>solid(t.x,t.z,0.85*t.s));
+  // outcrops: big stones half sunk wherever the land is steep (Alpine ridges, Forest hillsides, the foot of Canyon cliffs), so slopes show bare rock
+  if(rockGeo){const cr=rngFrom(tr.code+'/crags'), crags=[];
+    for(let t=0;t<6000&&crags.length<(biome.name==='Alpine'?260:160);t++){const x=x0+40+cr()*(x1-x0-80), z=z0+40+cr()*(z1-z0-80);
+      if(ds[gIdx(x,z)]<W+20||slopeAt(x,z)<0.4||zones.some(q=>Math.hypot(x-q.x,z-q.z)<q.r+6))continue;
+      const s=3+cr()*cr()*7; crags.push({x,y:groundY(x,z,s)-0.3*s,z,s,sy:s*(0.6+cr()*0.5),ry:cr()*6.3,rx:(cr()-0.5)*0.3,c:stoneC.clone().offsetHSL((cr()-0.5)*0.03,(cr()-0.5)*0.05,(cr()-0.5)*0.12)})}
+    const bare=biome.name==='Alpine';   // Alpine crags stay bare grey (fresh copies without the snow caps): dark rock showing through the white slopes
+    instanced(bare?sceneryGeo('Rock'):rockGeo,rockMat,crags.filter((t,i)=>i%2===0)); instanced(bare?sceneryGeo('Rock2'):rock2,rockMat,crags.filter((t,i)=>i%2===1)); crags.forEach(t=>solid(t.x,t.z,0.85*t.s))}
   // loose stones thrown to the edges of gravel roads, so the edge isn't one clean line; too small to hit
   if(rockGeo){const pebbles=[],gravelC=new THREE.Color(SURF.gravel.col).lerp(stoneC,0.8);
     for(let j=EX;j<=EX+n;j++){if(surf[j-EX]!=='gravel'||bridge[j]||r()>(quality==='high'?0.7:0.3))continue;
