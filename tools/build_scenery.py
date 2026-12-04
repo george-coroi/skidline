@@ -165,9 +165,9 @@ def decimated(me, tris):
     n0 = sum(len(p.vertices) - 2 for p in me.polygons)
     t = bpy.data.objects.new('tmp', me); col.objects.link(t); return baked(t, [('DECIMATE', {'ratio': min(1.0, tris / max(1, n0))})])
 
-def lo_copy(o, frac):   # a lighter copy for far-away trees (decimation keeps the vertex colours)
+def lo_copy(o, frac, tag='Lo'):   # a lighter copy for far-away trees (decimation keeps the vertex colours); Far = the woods on distant hills
     me = decimated(o.data.copy(), max(60, int(sum(len(p.vertices) - 2 for p in o.data.polygons) * frac)))
-    lo = bpy.data.objects.new(o.name + 'Lo', me); col.objects.link(lo); return lo
+    lo = bpy.data.objects.new(o.name + tag, me); col.objects.link(lo); return lo
 
 def skin_trunk(name, sk, tris, top):
     me = bpy.data.meshes.new(name + 'Skel'); me.from_pydata(sk.V, sk.E, []); o = bpy.data.objects.new(name + 'Skel', me); col.objects.link(o)
@@ -197,7 +197,7 @@ def blob_canopy(name, balls, tris, res=0.12, rough=1.0):
         if what == 'move': return v.normal * (f * 0.22 + g * 0.08 + h5 * 0.04) * rough * (1 if v.normal.z > -0.3 else 0.4)   # lumpy top, calmer underside
         up = 0.5 + 0.5 * v.normal.z; h = (p.z - lo) / max(1e-6, hi - lo)
         return (0.28 + 0.72 * up * (0.55 + 0.45 * h)) * (0.85 + 0.15 * g) * (0.9 + 0.1 * f)
-    o = finish(name, leaves, leaf_shade); lo_copy(o, 0.25); return o
+    o = finish(name, leaves, leaf_shade); lo_copy(o, 0.25); lo_copy(o, 0.07, 'Far'); return o
 
 def acacia_sculpt(name, seed):
     rnd = random.Random(seed); sk = Skeleton(rnd, 0.32); ends = []
@@ -262,7 +262,7 @@ def conifer_sculpt(name, tiers, n, seed, trunk_h, trunk_r, tris, snow=False):
         for v in bm.verts: v.co += v.normal * 0.06 + Vector((0, 0, 0.03))
         sm = bpy.data.meshes.new(name + 'Snow'); bm.to_mesh(sm); bm.free()
         ca = sm.color_attributes.get('Col'); sm.color_attributes.active_color = ca
-        so = bpy.data.objects.new(name + 'Snow', sm); col.objects.link(so); lo_copy(so, 0.25)
+        so = bpy.data.objects.new(name + 'Snow', sm); col.objects.link(so); lo_copy(so, 0.25); lo_copy(so, 0.07, 'Far')
 bush_sculpt('Bush', 6)
 conifer_sculpt('Pine', [(2.9, 2.5, 2.0), (2.45, 2.3, 3.4), (2.0, 2.1, 4.7), (1.55, 1.9, 5.9), (1.1, 1.7, 7.0), (0.6, 1.6, 8.1)], 9, 1, 8.5, 0.3, 2600, snow=True)
 conifer_sculpt('Spruce', [(2.0, 2.2, 1.6), (1.8, 2.0, 2.7), (1.55, 1.9, 3.8), (1.35, 1.8, 4.8), (1.15, 1.7, 5.8), (0.9, 1.6, 6.8), (0.65, 1.5, 7.8), (0.38, 1.5, 8.7)], 8, 2, 8.8, 0.22, 2400)

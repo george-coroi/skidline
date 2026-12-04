@@ -33,6 +33,11 @@ const MEDALS = [['GOLD',24],['SILVER',20],['BRONZE',16]];   // average speed in 
 function hashStr(s){let h=1779033703^s.length;for(let i=0;i<s.length;i++){h=Math.imul(h^s.charCodeAt(i),3432918353);h=h<<13|h>>>19}return h>>>0}
 function rngFrom(seed){let a=hashStr(seed);return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+// smooth seeded gradient noise in 2D (about -0.7..0.7), for the ground's shape
+function perlin(seed){
+  const g=(i,j)=>{let h=Math.imul(i,374761393)+Math.imul(j,668265263)+seed|0;h=Math.imul(h^h>>>13,1274126177);return((h^h>>>16)>>>0)/4294967296*6.2832};
+  const d=(i,j,x,z)=>{const a=g(i,j);return Math.cos(a)*(x-i)+Math.sin(a)*(z-j)}, f=t=>t*t*t*(t*(t*6-15)+10);
+  return(x,z)=>{const i=Math.floor(x),j=Math.floor(z),u=f(x-i),v=f(z-j),a=d(i,j,x,z),b=d(i+1,j,x,z),c=d(i,j+1,x,z),e=d(i+1,j+1,x,z);return a+(b-a)*u+(c-a)*v+(a-b-c+e)*u*v}}
 const store={get(k){try{return localStorage.getItem('skidline-'+k)}catch{return null}},set(k,v){try{localStorage.setItem('skidline-'+k,v)}catch{}}};
 
 // ---------- custom track codes: "E." + base64url JSON {b:biome, p:[[x,z,surface],...]} ----------
@@ -125,8 +130,17 @@ function makeTrack(code){
       for(let k=0;k<N;k++)add[k]+=sg*m[k]}
     for(let k=0;k<N;k++)py[k]+=add[k];
   }
-  const hill=(x,z)=>4.5*Math.sin(x*.021+ph[3])*Math.sin(z*.019+ph[4])+2.2*Math.sin(x*.063+z*.041+ph[5])+1.2*Math.sin(z*.13+x*.02)+5;
-  const heightAt=(x,z,yn,d)=>{let k=clamp((d-W-8)/30,0,1);k=k*k*(3-2*k);return yn-0.2+k*(hill(x,z)+(d-W)*0.03)};   // ground beside the road sits just below it, so the road is not on a bank
+  // the land away from the road: warped fractal noise shaped per biome (rolling hills, sharp ridges, stepped sandstone benches),
+  // gentle beside the road so the high camera still sees the way ahead, growing into valley walls further out
+  const nz=perlin(hashStr(code+'/ground')), fbm=(x,z)=>{let v=0,a=1,f=1;for(let k=0;k<4;k++){v+=a*nz(x*f+k*17.3,z*f-k*9.1);a*=0.5;f*=2.03}return v};
+  const hill=(x,z,d)=>{
+    const wx=x+45*nz(x*0.003,z*0.003+5), wz=z+45*nz(x*0.003+9,z*0.003);
+    let w=clamp((d-W-30)/170,0,1); w=w*w*(3-2*w); const amp=0.4+0.6*w;
+    if(biome.name==='Alpine'){let r=0,a=1,f=1/210;for(let k=0;k<4;k++){const q=1-Math.abs(nz(wx*f+k*7,wz*f-k*3)*1.4);r+=a*q*q;a*=0.5;f*=2.1}return (24*r-12)*amp+w*40+3}
+    let h=10*fbm(wx/190,wz/190)*amp+w*(biome.blob?26:18)+4;
+    if(biome.blob){const T=5,q=h/T,i=Math.floor(q),t=clamp((q-i-0.6)/0.3,0,1);h=(i+t*t*(3-2*t))*T}   // flat treads, steep risers
+    return h};
+  const heightAt=(x,z,yn,d)=>{let k=clamp((d-W-8)/30,0,1);k=k*k*(3-2*k);return yn-0.2+k*hill(x,z,d)};   // ground beside the road sits just below it, so the road is not on a bank
   const cps=[0.2,0.4,0.6,0.8].map(f=>Math.floor(n*f)), start=6, finish=loop?n-4:n-8, dist=(finish-start)*STEP;
   return {code,custom,loop,biome,n,px,py,pz,tx,tz,surf,heightAt,cps,start,finish,features,bendAt,medals:MEDALS.map(([m,v])=>[m,dist/v])};
 }
@@ -331,7 +345,7 @@ function buildStage(tr){
     tp[v*3]=x; tp[v*3+1]=h; tp[v*3+2]=z; tu[v*2]=x/9; tu[v*2+1]=z/9;
     // colour by height (valleys darker, rises lighter), slope (steep = rock), soft patches, and a worn band beside the road
     const patch=0.5+0.5*Math.sin(x*0.017+Math.sin(z*0.011)*2)*Math.cos(z*0.014), slope=Math.hypot(H(i+1,j)-H(i-1,j),H(i,j+1)-H(i,j-1))/(2*cell);
-    tmpCol.copy(lowC).lerp(hiC,clamp((h+4)/22+patch*0.4-0.15,0,1)).lerp(rockC,clamp((slope-0.35)*2.5,0,1));
+    tmpCol.copy(lowC).lerp(hiC,clamp((h+4)/22+patch*0.4-0.15,0,1)).lerp(rockC,clamp((slope-(biome.name==='Alpine'?0.27:0.35))*2.5,0,1));   // Alpine: rock shows through on the steeper mountain faces
     tmpCol.lerp(lowC,clamp(1-(ds[v]-W-2)/10,0,0.35));
     // straw-coloured dry patches and mottling at two smaller scales break up the flat green
     if(biome.tuft)tmpCol.lerp(dryC,clamp(Math.sin(x*0.009-z*0.013+1.7)*Math.cos(x*0.012+z*0.006)*1.6-0.35,0,0.45));
@@ -351,6 +365,7 @@ function buildStage(tr){
     return fx+fz<=1?h00+fx*(h10-h00)+fz*(h01-h00):h11+(1-fx)*(h01-h11)+(1-fz)*(h10-h11)};
   // lowest ground under a footprint of radius R: on a slope an object set at its centre height leaves its downhill side in the air
   const groundY=(x,z,R)=>{let y=terrainY(x,z);for(let a=0;a<8;a++)y=Math.min(y,terrainY(x+R*Math.cos(a*0.785),z+R*Math.sin(a*0.785)));return y};
+  const gIdx=(x,z)=>clamp(Math.round((z-z0)/cell),0,nz)*NX+clamp(Math.round((x-x0)/cell),0,nx);   // nearest terrain point
   tr.groundY=terrainY;   // the car uses the drawn ground off the road, so it can't sink into a hill or float over a dip
   const A=across.length, rp=[],rc=[],ru=[],ri=[], vergeC=new THREE.Color(), grassEdge=lowC.clone().lerp(hiC,0.2);
   // on a bend tighter than the strip is wide, the inside points would cross over each other and the surface folds and flickers;
@@ -432,7 +447,12 @@ function buildStage(tr){
   };
   const dummy=new THREE.Object3D();
   // instances can carry their own colour (t.c), which gives each tree and tuft a slightly different shade
-  const instanced=(geo,material,list,cast=true)=>{if(!list.length)return null;const m=new THREE.InstancedMesh(geo,material,list.length);m.castShadow=cast;m.receiveShadow=true;list.forEach((t,i)=>{dummy.position.set(t.x,t.y,t.z);dummy.rotation.set(t.rx||0,t.ry,0);dummy.scale.set(t.sx??t.s,t.sy??t.s,t.sz??t.s);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);if(t.c)m.setColorAt(i,t.c)});stage.add(m);return m};
+  const one=(geo,material,list,cast)=>{const m=new THREE.InstancedMesh(geo,material,list.length);m.castShadow=cast;m.receiveShadow=true;list.forEach((t,i)=>{dummy.position.set(t.x,t.y,t.z);dummy.rotation.set(t.rx||0,t.ry,0);dummy.scale.set(t.sx??t.s,t.sy??t.s,t.sz??t.s);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);if(t.c)m.setColorAt(i,t.c)});stage.add(m);return m};
+  // big lists are split into 200 m tiles, each a mesh with its own bounds, so the renderer skips tiles that are off screen or outside the
+  // shadow box (one mesh for the whole stage is never skipped). Small lists (the crowd, which is animated by index) stay one mesh
+  const instanced=(geo,material,list,cast=true)=>{if(!list.length||!geo)return null;if(list.length<=400)return one(geo,material,list,cast);
+    const tiles=new Map();for(const t of list){const k=Math.floor(t.x/200)+','+Math.floor(t.z/200);if(!tiles.has(k))tiles.set(k,[]);tiles.get(k).push(t)}
+    for(const l of tiles.values())one(geo,material,l,cast);return null};
   const shade=(hex,amt)=>new THREE.Color(hex).offsetHSL((r()-0.5)*0.04,(r()-0.5)*0.1,(r()-0.5)*amt);
   const solid=(x,z,rad,y)=>{const k=Math.floor(x/10)+','+Math.floor(z/10);if(!obstacles.has(k))obstacles.set(k,[]);obstacles.get(k).push({x,z,r:rad,y})};
   // crowds and fences on the outside of sharp bends and beside every jump or drop
@@ -483,9 +503,19 @@ function buildStage(tr){
   // they hop when the car is near, so never let the renderer skip them on stale bounds
   for(const m of[crowd.bm,crowd.hm])if(m)m.frustumCulled=false;
 
+  // where woods grow: a noise map gives patches of forest with clearings between them; Alpine trees thin out up the slopes and leave
+  // the steep rock bare; the Canyon stays sparse
+  const wn=perlin(hashStr(tr.code+'/woods')), baseY=py.reduce((a,b)=>a+b,0)/py.length;
+  const slopeAt=(x,z)=>Math.hypot(terrainY(x+3,z)-terrainY(x-3,z),terrainY(x,z+3)-terrainY(x,z-3))/6;
+  const woods=(x,z)=>{let p=clamp(wn(x/240,z/240)*2.6+0.25+0.35*wn(x/70+9,z/70),0,1);
+    if(biome.name==='Alpine')p*=clamp(1-(terrainY(x,z)-baseY-14)/18,0,1)*clamp(1-(slopeAt(x,z)-0.45)*3,0,1);
+    return biome.blob?0.12+0.25*p:p};
   // trees start further back and stay smaller near the road, so they don't block the high camera; two kinds per biome
   // height varies on its own (sy) so the forest edge is a ragged skyline, not a row of copies
-  const trees=place(800,W+9,95,(x,y,z)=>{const s=0.6+r()*0.7;return{x,y,z,s,sy:s*(0.8+r()*0.5),ry:r()*6.3,kind:r()<0.3?1:0,c:null}});
+  const trees=place(800,W+9,95,(x,y,z)=>{const s=0.6+r()*0.7;return{x,y,z,s,sy:s*(0.8+r()*0.5),ry:r()*6.3,kind:r()<0.3?1:0,c:null}}).filter(t=>r()<0.35+woods(t.x,t.z));
+  // and woods over the rest of the land, out to the edge: the lightest models, no shadows (they're far from the car)
+  {const S=biome.blob?15:7;for(let z=z0+30;z<z1-30;z+=S)for(let x=x0+30;x<x1-30;x+=S){const jx=x+(r()-0.5)*S,jz=z+(r()-0.5)*S;
+    if(ds[gIdx(jx,jz)]<95||r()>woods(jx,jz))continue;const s=0.85+r()*0.6;trees.push({x:jx,y:groundY(jx,jz,0.8),z:jz,s,sy:s*(0.8+r()*0.5),ry:r()*6.3,kind:r()<0.3?1:0,c:null,far:true})}}
   // woods: clumps of trees set back from the road, so the stage runs through forest rather than past single trees
   for(let i=tr.start+10;i<n;i+=12+Math.floor(r()*20)){
     const side=r()<0.5?-1:1, off=W+16+r()*40, cx=px[i]+tz[i]*off*side, cz=pz[i]-tx[i]*off*side, R=6+r()*12;
@@ -496,7 +526,7 @@ function buildStage(tr){
   }
   const kindA=trees.filter(t=>!t.kind), kindB=trees.filter(t=>t.kind);
   // darker, needle-covered ground under the trees (at most four steps per terrain point)
-  const gIdx=(x,z)=>clamp(Math.round((z-z0)/cell),0,nz)*NX+clamp(Math.round((x-x0)/cell),0,nx), under=new Uint8Array(NX*(nz+1));
+  const under=new Uint8Array(NX*(nz+1));
   for(const t of trees){const v=gIdx(t.x,t.z);if(under[v]++<4)for(let k=0;k<3;k++)tc[v*3+k]*=0.88}
   tg.attributes.color.needsUpdate=true;
   const groundAt=(x,z)=>{const v=gIdx(x,z);return new THREE.Color(tc[v*3],tc[v*3+1],tc[v*3+2])};   // grass and bushes take the ground's own colour
@@ -508,8 +538,9 @@ function buildStage(tr){
   const blobCrown=(r0,y,seed)=>organic(new THREE.IcosahedronGeometry(r0,3),0.12,seed).translate(0,y,0);
   const B=n=>sceneryGeo(n+'Leaves','soft'), T=n=>sceneryGeo(n+'Trunk');
   // trees more than 40 m from the road use the lighter Lo models from Blender: they're small on screen, and it frees the budget for detail up close
-  const isFar=t=>ds[gIdx(t.x,t.z)]>40, lod=(near,far,m,list,cast)=>{instanced(near,m,list.filter(t=>!isFar(t)),cast);instanced(far??near,m,list.filter(isFar),cast)};
-  const TL=n=>[T(n),sceneryGeo(n+'TrunkLo')], BL=n=>[B(n),sceneryGeo(n+'LeavesLo','soft')];
+  const isFar=t=>ds[gIdx(t.x,t.z)]>40, lod=(near,far,farthest,m,list,cast)=>{instanced(near,m,list.filter(t=>!isFar(t)),cast);instanced(far??near,m,list.filter(t=>isFar(t)&&!t.far),cast);if(farthest!==false)instanced(farthest??far??near,m,list.filter(t=>t.far),false)};
+  // far pines and spruces skip the trunk: their branches reach the ground
+  const TL=(n,bare)=>[T(n),sceneryGeo(n+'TrunkLo'),bare?false:null], BL=n=>[B(n),sceneryGeo(n+'LeavesLo','soft'),sceneryGeo(n+'LeavesFar','soft')];
   if(biome.blob){
     if(scenery){lod(...BL('Acacia'),leaf(0.03),kindA);lod(...TL('Acacia'),bark(0xa08a72),kindA)}else{
     instanced(shadeByHeight(mergeGeometries([blobCrown(2.2,3.4,1),blobCrown(1.5,4.5,2).translate(1.1,0,0.3),blobCrown(1.3,4.0,3).translate(-1,0,-0.4)]),1.5,5.5),leaf(0.03),kindA);
@@ -526,10 +557,10 @@ function buildStage(tr){
       // Forest mixes in broadleaf trees (picked from the position, so the rest of the stage's random layout stays the same)
       const broad=biome.name==='Alpine'?[]:all.filter(t=>Math.abs(Math.sin(t.x*12.99+t.z*78.23)*43758.5)%1<0.35); all=all.filter(t=>!broad.includes(t));
       broad.forEach(t=>t.c=shade(0x4f7a32,0.1));
-      lod(...BL('Pine'),leaf(0.035),all); lod(...TL('Pine'),bark(0x5a4030),all);
+      lod(...BL('Pine'),leaf(0.035),all); lod(...TL('Pine',1),bark(0x5a4030),all);
       lod(...BL('Broadleaf'),leaf(0.03),broad); lod(...TL('Broadleaf'),bark(0x5e4632),broad);
-      if(biome.name==='Alpine') lod(sceneryGeo('PineSnow','up'),sceneryGeo('PineSnowLo','up'),windy(new THREE.MeshStandardMaterial({color:0xf4f7fa,vertexColors:true,roughness:0.6}),0.035),all,false);
-      else{kindB.forEach(t=>t.c=shade(0x325b3a,0.06)); lod(...BL('Spruce'),leaf(0.03),kindB); lod(...TL('Spruce'),bark(0x4a3628),kindB)}
+      if(biome.name==='Alpine') lod(sceneryGeo('PineSnow','up'),sceneryGeo('PineSnowLo','up'),sceneryGeo('PineSnowFar','up'),windy(new THREE.MeshStandardMaterial({color:0xf4f7fa,vertexColors:true,roughness:0.6}),0.035),all,false);
+      else{kindB.forEach(t=>t.c=shade(0x325b3a,0.06)); lod(...BL('Spruce'),leaf(0.03),kindB); lod(...TL('Spruce',1),bark(0x4a3628),kindB)}
     } else {
     instanced(pine,leaf(0.035),all);
     instanced(trunk(0.22,0.34,2.2),bark(0x5a4030),all);
@@ -559,7 +590,7 @@ function buildStage(tr){
   trees.forEach(t=>solid(t.x,t.z,(t.kind&&!biome.blob?0.3:0.55)*t.s));
   if(biome.name==='Forest'&&scenery){   // forest floor: ferns round the trees, fallen logs, stumps and wildflowers along the verges (own random stream, so the rest of the layout stays put)
     const fr=rngFrom(tr.code+'/floor'), ferns=[], logs=[], stumps=[], heads=[], stems=[], FL=[0xf4f1ea,0xf2c94c,0x9b7fd4,0xe58fb0,0xf4f1ea];
-    for(const t of trees)for(let q=fr()<0.55?1+Math.floor(fr()*3):0;q>0;q--){const a=fr()*6.3,d=1.2+fr()*2.8,x=t.x+Math.cos(a)*d,z=t.z+Math.sin(a)*d;
+    for(const t of trees)if(!t.far)for(let q=fr()<0.55?1+Math.floor(fr()*3):0;q>0;q--){const a=fr()*6.3,d=1.2+fr()*2.8,x=t.x+Math.cos(a)*d,z=t.z+Math.sin(a)*d;
       if(!near(x,z)){const s=0.7+fr()*0.7;ferns.push({x,y:groundY(x,z,0.6)-0.05,z,s,ry:fr()*6.3,c:new THREE.Color(0x4f7d34).offsetHSL((fr()-0.5)*0.04,0,(fr()-0.5)*0.1)})}}
     const spot=(minO,maxO)=>{const i=Math.floor(fr()*n),sd=fr()<0.5?-1:1,o=minO+fr()*(maxO-minO);return [px[i]+tz[i]*o*sd,pz[i]-tx[i]*o*sd]};
     for(let q=0;q<160&&logs.length<40;q++){const [x,z]=spot(W+9,70),ry=fr()*6.3,s=0.7+fr()*0.6;
