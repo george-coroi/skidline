@@ -175,7 +175,19 @@ def blob_canopy(name, balls, tris, res=0.12, rough=1.0):
         if isinstance(b[4], tuple): el.size_x, el.size_y, el.size_z = b[4]; el.rotation = b[5].to_quaternion()
         else: el.size_x = el.size_y = 1.0; el.size_z = b[4]
     mo = bpy.data.objects.new(name + 'MB', mb); col.objects.link(mo)
-    leaves = decimated(baked(mo, []), tris); bpy.data.metaballs.remove(mb)
+    me = baked(mo, []); bpy.data.metaballs.remove(mb)
+    bm = bmesh.new(); bm.from_mesh(me); seen = set(); parts = []   # drop tiny loose blobs (small balls that didn't fuse)
+    for v in bm.verts:
+        if v in seen: continue
+        part = [v]; seen.add(v); k = 0
+        while k < len(part):
+            for e in part[k].link_edges:
+                w = e.other_vert(part[k])
+                if w not in seen: seen.add(w); part.append(w)
+            k += 1
+        parts.append(part)
+    big = max(len(p) for p in parts); bmesh.ops.delete(bm, geom=[v for p in parts if len(p) < big * 0.03 for v in p], context='VERTS')
+    bm.to_mesh(me); bm.free(); leaves = decimated(me, tris)
     zs = [v.co.z for v in leaves.vertices]; lo, hi = min(zs), max(zs)
     def leaf_shade(v, what):
         p = v.co; f = noise.fractal((p.x * 0.9, p.y * 0.9, p.z * 0.9), 0.6, 2.0, 3); g = noise.noise((p.x * 3.2, p.y * 3.2, p.z * 3.2)); h5 = noise.noise((p.x * 7, p.y * 7, p.z * 7))
@@ -232,14 +244,19 @@ def conifer_sculpt(name, tiers, n, seed, trunk_h, trunk_r, tris, snow=False):
     rnd = random.Random(seed); sk = Skeleton(rnd, trunk_r * 1.2)
     sk.grow(0, (0, 0, trunk_h * 0.5), trunk_r * 0.8, 0.06); sk.grow(len(sk.V) - 1, (0, 0, trunk_h), trunk_r * 0.25, 0.06)
     skin_trunk(name + 'Trunk', sk, 300, trunk_h)
-    balls = []
+    balls = []; tip = tiers[-1][2] + tiers[-1][1] * 1.55
+    z = tiers[0][2]
+    while z < tip - 0.2:   # a continuous core that tapers to the tip, so no tier floats and the leader grows out of the crown
+        f = (z - tiers[0][2]) / (tip - tiers[0][2]); balls.append((0, 0, z, 0.1 + 0.6 * (1 - f) ** 1.5, 1.4)); z += 0.3
     for (r, h, base) in tiers:
-        spin = rnd.random() * math.tau; balls.append((0, 0, base + h * 0.45, max(0.4, r * 0.48), 1.3))
+        spin = rnd.random() * math.tau; base += (rnd.random() - 0.5) * 0.25
         for i in range(n):
-            a = spin + i / n * math.tau + (rnd.random() - 0.5) * 0.3; L = r * (0.85 + rnd.random() * 0.25)
-            for t, sz in ((0.42, 0.55), (0.76, 0.42)):   # inner and outer half of the branch, the tip lower (droop)
-                balls.append((math.cos(a) * L * t, math.sin(a) * L * t, base + h * (0.35 - 0.25 * t), max(0.35, r * sz), (1.0, 0.8, 0.4), Euler((0, 0.35 + 0.25 * t, a))))
-    top = tiers[-1]; balls += [(0, 0, top[2] + top[1] * (0.7 + 0.35 * k), 0.42 - 0.07 * k, 1.6) for k in range(4)]   # a tapering leader on top
+            a = spin + i / n * math.tau + (rnd.random() - 0.5) * 0.45; L = r * (0.75 + rnd.random() * 0.4)
+            for t, sz in ((0.35, 0.5), (0.65, 0.4), (0.92, 0.28)):   # three clumps along the branch, drooping more towards the tip
+                j = (rnd.random() - 0.5) * 0.25
+                balls.append((math.cos(a + j * 0.3) * L * t, math.sin(a + j * 0.3) * L * t, base + h * (0.36 - 0.3 * t) + j, max(0.3, r * sz), (1.0, 0.8, 0.42), Euler((0, 0.3 + 0.35 * t, a))))
+            b = a + math.pi / n   # a smaller upturned tuft between branches, so the outline isn't a regular star
+            balls.append((math.cos(b) * r * 0.5, math.sin(b) * r * 0.5, base + h * 0.3, max(0.22, r * 0.28), 1.0))
     leaves = blob_canopy(name + 'Leaves', balls, tris, 0.13, 0.45)
     if snow:   # snow lies on the faces that look up: copy them, lifted a little
         me = leaves.data; bm = bmesh.new(); bm.from_mesh(me)
