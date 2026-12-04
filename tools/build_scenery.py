@@ -417,24 +417,47 @@ def flowers(name, seed, n=7):
     make(name + 'Stems', st.v, st.f, st.k); make(name + 'Heads', hd.v, hd.f, hd.k)
 
 # ---------- spectators ----------
-def person(name):
-    """a standing spectator, feet at 0, shoulders at 1.4 (the game adds the head). Shade 1 = jacket, which the game tints
-    per person; dark trousers, boots and gloves stay dark whatever the jacket colour"""
-    m = Mesh()
+def person_sculpt(name):
+    """a standing spectator as one smooth body (Skin modifier on a stick figure, then subdivided), feet at 0, facing game +z; the
+    game adds the head between collar and beanie. Shade 1 = jacket, which the game tints per person; trousers, boots and gloves stay
+    dark whatever the jacket colour"""
+    V, R, E, roots = [], [], [], []
+    def chain(pts, start=None):   # (x, y, z, rx, ry) in Blender axes; game forward (+z) is Blender -y
+        prev = start
+        if start is None: roots.append(len(V))
+        for p in pts:
+            V.append(p[:3]); R.append(p[3:]); i = len(V) - 1
+            if prev is not None: E.append((prev, i))
+            prev = i
+        return prev
+    pelvis = chain([(0, 0, 0.86, 0.19, 0.14)]); chain([(0, 0, 1.12, 0.24, 0.16), (0, 0, 1.3, 0.26, 0.17)], pelvis)
+    neck = chain([(0, 0, 1.43, 0.08, 0.08)], len(V) - 1)
     for sx in (-1, 1):
-        sweep(m, [(sx * 0.1, 0.06, 0.0), (sx * 0.1, 0.45, 0.0), (sx * 0.11, 0.86, 0.0)], [0.075, 0.085, 0.1], ribs=4, rib=0, cap=False, shade=0.17)   # legs
-        sweep(m, [(sx * 0.1, 0.06, -0.06), (sx * 0.1, 0.06, 0.1)], [0.065, 0.06], ribs=4, rib=0, shade=0.09)                                        # boots
-        sweep(m, [(sx * 0.25, 1.34, 0.0), (sx * 0.31, 1.1, 0.02), (sx * 0.31, 0.86, 0.07)], [0.075, 0.07, 0.065], ribs=4, rib=0, cap=False)              # sleeves
-        sweep(m, [(sx * 0.31, 0.86, 0.07), (sx * 0.31, 0.8, 0.08)], [0.055, 0.05], ribs=4, rib=0, shade=0.2)                                            # gloves
-    t0 = len(m.v)
-    sweep(m, [(0, 0.78, 0), (0, 0.95, 0), (0, 1.2, 0), (0, 1.36, 0), (0, 1.43, 0)], [0.21, 0.22, 0.25, 0.22, 0.09], ribs=5, rib=0, cap=False)              # jacket
-    for i in range(t0, len(m.v)): x, y, z = m.v[i]; m.v[i] = (x, y, z * 0.7)                                                                         # flatter front to back
-    sweep(m, [(0, 1.38, 0), (0, 1.47, 0)], [0.1, 0.085], ribs=5, rib=0, cap=False, shade=0.75)                                                      # collar
-    sweep(m, [(0, 1.535, 0), (0, 1.585, 0)], [0.163, 0.163], ribs=6, rib=0, cap=False, shade=0.45)                                                # beanie: turned-up band
-    sweep(m, [(0, 1.58, 0), (0, 1.66, 0), (0, 1.7, 0)], [0.162, 0.148, 0.1], ribs=6, rib=0, shade=0.55)                                                                 # and crown
-    make(name, m.v, m.f, m.k)
+        chain([(sx * 0.1, 0, 0.8, 0.095, 0.095), (sx * 0.1, 0.01, 0.46, 0.08, 0.08), (sx * 0.1, 0, 0.12, 0.065, 0.065), (sx * 0.1, -0.11, 0.05, 0.06, 0.05)], pelvis)
+        sh = chain([(sx * 0.2, 0, 1.36, 0.08, 0.08)], len(V) - 1 if False else 2)
+        chain([(sx * 0.29, -0.01, 1.1, 0.07, 0.07), (sx * 0.31, -0.07, 0.86, 0.06, 0.06), (sx * 0.31, -0.08, 0.79, 0.045, 0.045)], sh)
+    chain([(0, 0, 1.55, 0.19, 0.19), (0, 0, 1.63, 0.185, 0.185), (0, 0, 1.72, 0.1, 0.1)])   # beanie, its own piece (smoothing shrinks it, so radii are generous)
+    me = bpy.data.meshes.new(name + 'Skel'); me.from_pydata(V, E, []); o = bpy.data.objects.new(name + 'Skel', me); col.objects.link(o)
+    md = o.modifiers.new('Skin', 'SKIN'); sv = me.skin_vertices[0].data
+    for i, rr in enumerate(R): sv[i].radius = rr
+    for i in roots: sv[i].use_root = True
+    md.branch_smoothing = 0.7
+    me = baked(o, [('SUBSURF', {'levels': 2, 'render_levels': 2})])
+    def shade(v, what):
+        p = v.co
+        if p.z > 1.5: k = 0.45 if p.z < 1.6 else 0.55                     # beanie: band, crown
+        elif p.z < 0.13: k = 0.09                                          # boots
+        elif abs(p.x) > 0.24 and p.z < 0.84: k = 0.2                       # gloves
+        elif abs(p.x) > 0.2 and p.z > 0.84: k = 1.0                        # sleeves
+        elif p.z < 0.83: k = 0.17                                          # trousers
+        elif p.z > 1.39: k = 0.75                                          # collar
+        else: k = 1.0                                                      # jacket
+        if what == 'move': return v.normal * noise.noise(p * 14) * 0.008 if k == 1.0 else Vector()   # creases in the cloth
+        return k * (0.9 + 0.1 * max(0, v.normal.z))
+    hi = finish(name + 'Hi', me, shade); me2 = decimated(hi.data.copy(), 1000); bpy.data.objects.remove(hi)
+    me2.color_attributes.active_color = me2.color_attributes.get('Col'); o = bpy.data.objects.new(name, me2); col.objects.link(o)
 
-person('Person')
+person_sculpt('Person')
 fern('Fern', 10)
 def wood_sculpt(name, sk, tris, axis, cut=None):
     """bark from a Skin skeleton, smoothed, grooved along the grain (axis 0 = lying along x, 2 = standing), optionally sawn flat at
