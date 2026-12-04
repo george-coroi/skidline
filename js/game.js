@@ -548,7 +548,7 @@ function buildStage(tr){
     kindB.forEach(t=>t.c=shade(0x5f8a4c,0.06));   // cactus: a trunk and two arms with rounded tops
     const arm=(x,y0,h,r)=>[new THREE.CylinderGeometry(r,r,h,10).translate(x,y0+h/2,0),new THREE.SphereGeometry(r,10,6,0,Math.PI*2,0,Math.PI/2).translate(x,y0+h,0)];
     const cactus=mergeGeometries([...arm(0,0,5,0.45),...arm(1.0,2.3,1.6,0.3),...arm(-0.9,2.8,1.3,0.28),new THREE.CylinderGeometry(0.3,0.3,1.0,10).rotateZ(Math.PI/2).translate(0.5,2.4,0),new THREE.CylinderGeometry(0.28,0.28,0.9,10).rotateZ(Math.PI/2).translate(-0.45,2.9,0)].map(g=>{g.deleteAttribute('uv');return g}));
-    const sag=sceneryGeo('Saguaro'); instanced(sag??cactus,new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:!!sag,roughness:0.7}),kindB);
+    const sag=sceneryGeo('Saguaro'); instanced(sag??cactus,new THREE.MeshStandardMaterial({name:'cactus',color:0xffffff,vertexColors:!!sag,roughness:0.7}),kindB);
   } else {
     const tier=(r0,h,y,seed)=>organic(new THREE.ConeGeometry(r0,h,14,3),0.06,seed).translate(0,y,0);
     const pine=shadeByHeight(mergeGeometries([tier(2.7,3.6,3.4,1),tier(2.2,3.2,5.0,2),tier(1.7,2.8,6.5,3),tier(1.1,2.4,7.9,4)]),1.5,9.2,0.58);

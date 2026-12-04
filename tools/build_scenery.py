@@ -346,17 +346,44 @@ def sweep(m, path, radius, ribs=12, rib=0.13, cap=True, shade=1.0):
         tip = m.add(tuple(Vector(p) + d * radius[-1] * 0.9), shade)
         for k in range(N): m.f.append((rings[-1][k], rings[-1][(k + 1) % N], tip))
 
-def saguaro(name):
-    m = Mesh()
-    sweep(m, [(0, -0.3, 0), (0, 1.5, 0), (0, 3.5, 0), (0, 5.2, 0)], [0.46, 0.45, 0.43, 0.38])
-    for (sx, y0, up, out) in ((1, 2.2, 1.8, 0.95), (-1, 2.9, 1.3, 0.85)):
-        path = [(0, y0, 0), (sx * out * 0.5, y0 + 0.05, 0), (sx * out, y0 + 0.4, 0), (sx * out, y0 + 0.4 + up * 0.5, 0), (sx * out, y0 + 0.4 + up, 0)]
-        sweep(m, path, [0.27, 0.27, 0.26, 0.25, 0.23])
-    make(name, m.v, m.f, m.k)
-
 layered_rock('Butte', 8, [(1.0, 0.3), (0.97, 0.22), (0.95, 0.34), (0.96, 0.18), (0.92, 0.3), (0.9, 0.16)])
 layered_rock('Spire', 9, [(1.0, 0.3), (0.95, 0.3), (0.88, 0.35), (0.82, 0.3), (0.76, 0.35), (0.7, 0.3), (0.64, 0.35), (0.6, 0.25), (0.74, 0.14)], 20)
-saguaro('Saguaro')
+def saguaro_sculpt(name, seed):
+    """one smooth body (Skin modifier, so the arms grow out of the trunk without seams), arms bending out and up, and ribs running
+    along every limb: the rib angle is measured round the nearest bit of skeleton. Grooves dark, rib crests and the crown light"""
+    sk = Skeleton(random.Random(seed), 0.46); sk.V = []; sk.R = []; sk.E = []
+    def chain(pts, start=None):   # (x, y, z, radius) points joined in a line, from an existing point if given
+        prev = start
+        for p in pts:
+            sk.V.append(p[:3]); sk.R.append(p[3]); i = len(sk.V) - 1
+            if prev is not None: sk.E.append((prev, i))
+            prev = i
+        return prev
+    chain([(0, 0, -0.3, 0.46), (0, 0, 1.2, 0.46), (0, 0, 2.2, 0.45), (0, 0, 2.9, 0.43), (0.01, 0, 4.0, 0.41), (0.02, 0, 4.9, 0.37), (0.02, 0, 5.15, 0.2)])
+    chain([(0.55, 0.03, 2.25, 0.26), (0.85, 0.05, 2.45, 0.27), (0.98, 0.06, 2.85, 0.27), (1.0, 0.07, 3.6, 0.26), (0.99, 0.07, 4.05, 0.22), (0.98, 0.07, 4.2, 0.12)], 2)
+    chain([(-0.5, -0.04, 2.95, 0.24), (-0.78, -0.06, 3.12, 0.25), (-0.88, -0.07, 3.5, 0.25), (-0.88, -0.08, 4.1, 0.22), (-0.87, -0.08, 4.25, 0.11)], 3)
+    me = bpy.data.meshes.new(name + 'Skel'); me.from_pydata(sk.V, sk.E, []); o = bpy.data.objects.new(name + 'Skel', me); col.objects.link(o)
+    md = o.modifiers.new('Skin', 'SKIN'); sv = me.skin_vertices[0].data
+    for i, rr in enumerate(sk.R): sv[i].radius = (rr, rr)
+    sv[0].use_root = True; md.branch_smoothing = 0.5
+    me = baked(o, [('SUBSURF', {'levels': 3, 'render_levels': 3})])
+    segs = [(Vector(sk.V[i]), Vector(sk.V[j])) for i, j in sk.E]; rib = {}
+    for v in me.vertices:   # angle round the nearest segment, so ribs follow the arms too
+        best = None
+        for a0, a1 in segs:
+            t = a1 - a0; u = max(0, min(1, (v.co - a0).dot(t) / t.length_squared)); c = a0 + t * u; d = (v.co - c).length
+            if best is None or d < best[0]: best = (d, c, t.normalized())
+        d, c, t = best; ref = Vector((0, 0, 1)) if abs(t.z) < 0.7 else Vector((1, 0, 0)); e1 = t.cross(ref).normalized(); e2 = t.cross(e1)
+        w = v.co - c; rib[v.index] = math.cos(math.atan2(w.dot(e2), w.dot(e1)) * 12)
+    zs = [v.co.z for v in me.vertices]; top = max(zs)
+    def sh(v, what):
+        k = rib[v.index]
+        if what == 'move': return v.normal * k * 0.03
+        return (0.62 + 0.3 * (0.5 + 0.5 * k)) * (0.8 + 0.2 * max(0, v.normal.z)) * (0.75 + 0.25 * min(1, (v.co.z + 0.3) / top)) * (0.94 + 0.06 * noise.noise(v.co * 6))
+    hi = finish(name + 'Hi', me, sh); me2 = decimated(hi.data.copy(), 1600); bpy.data.objects.remove(hi)
+    me2.color_attributes.active_color = me2.color_attributes.get('Col'); o = bpy.data.objects.new(name, me2); col.objects.link(o)
+
+saguaro_sculpt('Saguaro', 5)
 
 # ---------- forest floor ----------
 def fern(name, seed, fronds=8):
