@@ -297,7 +297,7 @@ function sceneryGeo(name,how){
   return g;
 }
 let stage=null, track=null, obstacles=new Map();
-const SAND=new THREE.Color(0xe9c99a), REDROCK=new THREE.Color(0x9a4a2a);   // Canyon ground: pale sand and deep red sandstone
+const MUD=new THREE.Color(0x4a4434), SAND=new THREE.Color(0xe9c99a), REDROCK=new THREE.Color(0x9a4a2a);   // Canyon ground: pale sand and deep red sandstone
 const sharedMat=new THREE.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:1});
 function buildStage(tr){
   if(stage){scene.remove(stage);stage.traverse(o=>{o.geometry?.dispose();if(o.material&&o.material!==sharedMat)o.material.dispose?.()})}
@@ -338,6 +338,18 @@ function buildStage(tr){
     for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)for(const k of sg.get((gx+a)+','+(gz+b))||[]){const d=Math.hypot(x-ex[k],z-ez[k]);if(d<W+16)h=Math.min(h,ey[k]-0.6+Math.max(0,d-W-1)*0.8)}
     hs[j*NX+i]=h;
   }
+  // ponds (Forest) and frozen lakes (Alpine) on flat ground away from the road: the ground is carved into a bowl under a water level
+  // set just below the lowest point of its shore, so the water can never spill; the shoreline is wherever the ground meets the water
+  const ponds=[], gi=(x,z)=>clamp(Math.round((z-z0)/cell),0,nz)*NX+clamp(Math.round((x-x0)/cell),0,nx);
+  if(!biome.blob){const wr=rngFrom(tr.code+'/water');
+    for(let t=0;t<300&&ponds.length<(biome.name==='Alpine'?3:4);t++){
+      const R=14+wr()*14, x=x0+R*1.5+wr()*(x1-x0-R*3), z=z0+R*1.5+wr()*(z1-z0-R*3), d=ds[gi(x,z)];
+      if(d<R*1.45+W+25||d>230||ponds.some(p=>Math.hypot(p.x-x,p.z-z)<p.r+R+30))continue;
+      let lo=1e9,hi=-1e9;for(let a=0;a<16;a++)for(const f of[0,0.5,1,1.45]){const y=hs[gi(x+Math.cos(a*0.39)*R*f,z+Math.sin(a*0.39)*R*f)];lo=Math.min(lo,y);hi=Math.max(hi,y)}
+      if(hi-lo<(biome.name==='Alpine'?8:4))ponds.push({x,z,r:R,y:lo-0.25})}
+    for(const p of ponds)for(let j=Math.max(0,Math.floor((p.z-p.r*1.4-z0)/cell));j<=Math.min(nz,Math.ceil((p.z+p.r*1.4-z0)/cell));j++)for(let i=Math.max(0,Math.floor((p.x-p.r*1.4-x0)/cell));i<=Math.min(nx,Math.ceil((p.x+p.r*1.4-x0)/cell));i++){
+      const v=j*NX+i, d=Math.hypot(x0+i*cell-p.x,z0+j*cell-p.z);
+      hs[v]=Math.min(hs[v],d<p.r?p.y-0.1-1.6*(1-(d/p.r)**2):p.y-0.1+(d-p.r)*0.35)}}
   const tp=new Float32Array(NX*(nz+1)*3), tc=new Float32Array(NX*(nz+1)*3), tu=new Float32Array(NX*(nz+1)*2), ti=[];
   const H=(i,j)=>hs[clamp(j,0,nz)*NX+clamp(i,0,nx)];
   for(let j=0;j<=nz;j++)for(let i=0;i<=nx;i++){
@@ -349,6 +361,7 @@ function buildStage(tr){
     tmpCol.lerp(lowC,clamp(1-(ds[v]-W-2)/10,0,0.35));
     // straw-coloured dry patches and mottling at two smaller scales break up the flat green
     if(biome.tuft)tmpCol.lerp(dryC,clamp(Math.sin(x*0.009-z*0.013+1.7)*Math.cos(x*0.012+z*0.006)*1.6-0.35,0,0.45));
+    if(biome.tuft)for(const p of ponds)if(Math.hypot(x-p.x,z-p.z)<p.r*1.45)tmpCol.lerp(MUD,clamp(1-(h-p.y)/2.6,0,0.7));   // wet, dark shore
     if(biome.blob){const band=0.5+0.5*Math.sin(h*1.1+Math.sin(x*0.01+z*0.008)*1.5);tmpCol.lerp(SAND,clamp(0.15-h*0.015,0,0.15)*(0.5+0.5*Math.sin(x*0.02-z*0.015))).lerp(band>0.5?SAND:REDROCK,Math.abs(band-0.5)*(band>0.5?0.4:0.9))}
     tmpCol.multiplyScalar(1+0.12*(Math.sin(x*0.083+z*0.051)*Math.sin(z*0.077-x*0.034)+0.5*Math.sin(x*0.21+z*0.17)));
     tc[v*3]=tmpCol.r; tc[v*3+1]=tmpCol.g; tc[v*3+2]=tmpCol.b;
@@ -429,7 +442,7 @@ function buildStage(tr){
 
 
   // trees and rocks beside the road (solid: they go into the obstacle grid)
-  const zones=[{x:px[tr.start],z:pz[tr.start],r:24}];   // crowd areas and the start (menu showroom), kept clear of trees
+  const zones=[{x:px[tr.start],z:pz[tr.start],r:24},...ponds.map(p=>({x:p.x,z:p.z,r:p.r*1.2}))];   // crowd areas, the start (menu showroom) and the water, kept clear of trees
   for(let j=0;j<M;j+=3)if(j<EX||j>EX+n)zones.push({x:ex[j],z:ez[j],r:W+4});   // and the road extensions
   // is a point on or beside any part of the road? (a loop passes the same area more than once, so check the whole road through a grid)
   const roadGrid=new Map(), RG=20; for(let k=0;k<=n;k+=2){const key=Math.floor(px[k]/RG)+','+Math.floor(pz[k]/RG);if(!roadGrid.has(key))roadGrid.set(key,[]);roadGrid.get(key).push(k)}
@@ -515,7 +528,7 @@ function buildStage(tr){
   const trees=place(800,W+9,95,(x,y,z)=>{const s=0.6+r()*0.7;return{x,y,z,s,sy:s*(0.8+r()*0.5),ry:r()*6.3,kind:r()<0.3?1:0,c:null}}).filter(t=>r()<0.35+woods(t.x,t.z));
   // and woods over the rest of the land, out to the edge: the lightest models, no shadows (they're far from the car)
   {const S=biome.blob?15:7;for(let z=z0+30;z<z1-30;z+=S)for(let x=x0+30;x<x1-30;x+=S){const jx=x+(r()-0.5)*S,jz=z+(r()-0.5)*S;
-    if(ds[gIdx(jx,jz)]<95||r()>woods(jx,jz))continue;const s=0.85+r()*0.6;trees.push({x:jx,y:groundY(jx,jz,0.8),z:jz,s,sy:s*(0.8+r()*0.5),ry:r()*6.3,kind:r()<0.3?1:0,c:null,far:true})}}
+    if(ds[gIdx(jx,jz)]<95||r()>woods(jx,jz)||ponds.some(p=>Math.hypot(jx-p.x,jz-p.z)<p.r*1.25))continue;const s=0.85+r()*0.6;trees.push({x:jx,y:groundY(jx,jz,0.8),z:jz,s,sy:s*(0.8+r()*0.5),ry:r()*6.3,kind:r()<0.3?1:0,c:null,far:true})}}
   // woods: clumps of trees set back from the road, so the stage runs through forest rather than past single trees
   for(let i=tr.start+10;i<n;i+=12+Math.floor(r()*20)){
     const side=r()<0.5?-1:1, off=W+16+r()*40, cx=px[i]+tz[i]*off*side, cz=pz[i]-tx[i]*off*side, R=6+r()*12;
@@ -578,6 +591,8 @@ function buildStage(tr){
     if(scenery)for(let j=EX;j<=EX+n;j++){if(bridge[j]||r()>(quality==='high'?0.9:0.45))continue;
       const sd=r()<0.5?-1:1, o=sd*Math.min(W-0.4+r()*1.6,lim[sd>0?1:0][j]-0.2), f=(r()-0.5)*STEP, x=ex[j]+etz[j]*o+etx[j]*f, z=ez[j]-etx[j]*o+etz[j]*f;
       tufts.push({x,y:ey[j]+liftAt(o)+0.05,z,s:0.35+r()*0.4,ry:r()*6.3,c:(biome.blob?new THREE.Color(biome.tuft).lerp(SAND,0.25):groundAt(x,z)).multiplyScalar(1.05+r()*0.3).offsetHSL(0.012,0.05,0)})}
+    for(const p of ponds)for(let q=0;q<70;q++){const a=r()*6.3,d=p.r*(0.92+r()*0.25),x=p.x+Math.cos(a)*d,z=p.z+Math.sin(a)*d,s=0.9+r()*0.6;   // reeds round the water
+      tufts.push({x,y:terrainY(x,z),z,s,sy:s*3.2,ry:r()*6.3,c:new THREE.Color(0x4f6d2e).offsetHSL(0,0,(r()-0.5)*0.1)})}
     const grassGeo=sceneryGeo('Grass','up');
     instanced(grassGeo??tuft,grassGeo?windy(new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.9,side:THREE.DoubleSide}),0.18,0.1):windy(mat(0xffffff),0.12),tufts,false);
     // low shrubs between the verge and the tree line, tinted from the ground and the trees
@@ -606,6 +621,9 @@ function buildStage(tr){
     instanced(sceneryGeo('FlowerHeads','up'),new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.7,side:THREE.DoubleSide}),heads,false);
   }
 
+  for(const p of ponds){const w=new THREE.Mesh(new THREE.CircleGeometry(p.r*1.45,48).rotateX(-Math.PI/2),biome.name==='Alpine'?
+    new THREE.MeshStandardMaterial({color:0xcfe0ea,roughness:0.25}):new THREE.MeshStandardMaterial({color:0x2a4a4e,roughness:0.04,transparent:true,opacity:0.9}));   // ice, or still water that mirrors the sky
+    w.position.set(p.x,p.y,p.z); w.receiveShadow=true; stage.add(w)}
   puddles=[];   // puddles removed: their flat water discs cut into the car and the crowd when seen at an angle
 
   // warning boards 60 m before each jump or drop
