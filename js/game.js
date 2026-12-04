@@ -877,7 +877,7 @@ function numberTexture(plate){   // plate: the white door panel; without it, jus
   add(rbox(1.3,0.2,0.16,0.04),black,0,0.92,1.86);
   for(const x of[-0.47,-0.16,0.16,0.47]){add(new THREE.CylinderGeometry(0.085,0.085,0.05,20).rotateX(Math.PI/2),lamp,x,0.92,1.95);add(new THREE.TorusGeometry(0.085,0.014,6,20),chrome,x,0.92,1.97)}
   const roofNum=new THREE.Mesh(new THREE.PlaneGeometry(0.7,0.7),new THREE.MeshStandardMaterial({map:numberTexture(false),transparent:true,roughness:0.4}));
-  roofNum.rotation.set(-Math.PI/2,0,Math.PI); roofNum.position.set(0,1.378,-0.31); body.add(roofNum);   // reads upright from behind
+  roofNum.rotation.set(-Math.PI/2,0,Math.PI); roofNum.position.set(0,1.438,-0.31); body.add(roofNum);   // reads upright from behind
   add(new THREE.TorusGeometry(0.05,0.013,6,14),new THREE.MeshStandardMaterial({color:0xff7a1a,roughness:0.5}),-0.62,0.32,2.3);   // tow hook
   add(new THREE.CylinderGeometry(0.055,0.055,0.22,12).rotateX(Math.PI/2),chrome,0.6,0.32,-2.27);   // exhaust
   // wheels: tyre with rounded shoulders; light rims with six spokes in front of a dark dish
