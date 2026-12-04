@@ -375,35 +375,6 @@ def fern(name, seed, fronds=8):
             prev = row
     make(name, m.v, m.f, m.k)
 
-def log(name, seed):
-    """a fallen trunk lying along x, bark dark, the sawn ends pale"""
-    rnd = random.Random(seed); m = Mesh(); sides = 9; L = 2.6
-    rings = []
-    for j in range(7):
-        x = -L + j / 6 * 2 * L; rr = 0.36 * (1 - 0.12 * j / 6)
-        ring = [m.add((x, rr + math.sin(i / sides * math.tau) * rr * (0.93 + rnd.random() * 0.12), math.cos(i / sides * math.tau) * rr * (0.93 + rnd.random() * 0.12)), 0.45 + 0.15 * (i % 2)) for i in range(sides)]
-        rings.append(ring)
-    for r0, r1 in zip(rings, rings[1:]):
-        for i in range(sides): m.f.append((r0[i], r0[(i + 1) % sides], r1[(i + 1) % sides], r1[i]))
-    for ring, sgn in ((rings[0], -1), (rings[-1], 1)):
-        x = m.v[ring[0]][0]; cy = sum(m.v[v][1] for v in ring) / sides
-        c = m.add((x + sgn * 0.01, cy, 0), 1.0); cut = [m.add((x + sgn * 0.01, m.v[v][1], m.v[v][2]), 0.9) for v in ring]
-        for i in range(sides):
-            a, b = cut[i], cut[(i + 1) % sides]; m.f.append((c, a, b) if sgn < 0 else (c, b, a))
-    make(name, m.v, m.f, m.k)
-
-def stump(name, seed):
-    rnd = random.Random(seed); m = Mesh(); sides = 10
-    rings = []
-    for j, (y, r) in enumerate([(-0.1, 0.62), (0.08, 0.48), (0.35, 0.4), (0.55, 0.38)]):
-        rings.append([m.add((math.cos(i / sides * math.tau) * r * (1 + (0.25 if j == 0 and i % 3 == 0 else 0) + rnd.random() * 0.08), y + (rnd.random() * 0.06 if j == 3 else 0), math.sin(i / sides * math.tau) * r), 0.45 + 0.1 * j) for i in range(sides)])
-    for r0, r1 in zip(rings, rings[1:]):
-        for i in range(sides): m.f.append((r0[i], r0[(i + 1) % sides], r1[(i + 1) % sides], r1[i]))
-    c = m.add((0, 0.57, 0), 1.0)
-    top = [m.add(m.v[v], 0.92) for v in rings[-1]]
-    for i in range(sides): m.f.append((c, top[(i + 1) % sides], top[i]))
-    make(name, m.v, m.f, m.k)
-
 def flowers(name, seed, n=7):
     """a clump of thin stems (one object) and five-petal heads (another), so the game can tint heads and stems apart"""
     rnd = random.Random(seed); st = Mesh(); hd = Mesh()
@@ -439,8 +410,48 @@ def person(name):
 
 person('Person')
 fern('Fern', 10)
-log('Log', 11)
-stump('Stump', 12)
+def wood_sculpt(name, sk, tris, axis, cut=None):
+    """bark from a Skin skeleton, smoothed, grooved along the grain (axis 0 = lying along x, 2 = standing), optionally sawn flat at
+    height cut with a pale top showing growth rings"""
+    me = bpy.data.meshes.new(name + 'Skel'); me.from_pydata(sk.V, sk.E, []); o = bpy.data.objects.new(name + 'Skel', me); col.objects.link(o)
+    md = o.modifiers.new('Skin', 'SKIN'); sv = me.skin_vertices[0].data
+    for i, rr in enumerate(sk.R): sv[i].radius = (rr, rr)
+    sv[0].use_root = True; md.branch_smoothing = 0.8
+    me = baked(o, [('SUBSURF', {'levels': 2, 'render_levels': 2})])
+    if cut is not None:   # saw it off: cut, fill, then rings inward so the top can carry growth rings
+        bm = bmesh.new(); bm.from_mesh(me)
+        bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, cut), plane_no=(0, 0, 1), clear_outer=True)
+        top = bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary], sides=0)['faces']
+        for k in range(4): top = bmesh.ops.inset_region(bm, faces=top, thickness=0.06, depth=0)['faces'] and top
+        bmesh.ops.poke(bm, faces=top); bm.to_mesh(me); bm.free()
+    rim = max((math.hypot(v.co.x, v.co.y) for v in me.vertices if cut is not None and v.co.z > cut - 1e-4), default=0)
+    def sh(v, what):
+        p = v.co; q = [p.x * 9, p.y * 9, p.z * 9]; q[axis] = p[axis] * 1.2; ridge = noise.noise(q)
+        sawn = cut is not None and p.z > cut - 1e-4; rr = math.hypot(p.x, p.y)
+        if what == 'move': return Vector() if sawn else v.normal * ridge * 0.045
+        if sawn: return 0.6 if rr > rim - 0.03 else 0.82 + 0.1 * math.sin(rr * 70)
+        return (0.55 + 0.45 * (0.5 + 0.5 * v.normal.z)) * (0.8 + 0.2 * ridge) * (0.9 + 0.1 * noise.noise(p * 3))
+    hi = finish(name + 'Hi', me, sh); me2 = decimated(hi.data.copy(), tris); bpy.data.objects.remove(hi)
+    me2.color_attributes.active_color = me2.color_attributes.get('Col'); o = bpy.data.objects.new(name, me2); col.objects.link(o); return o
+
+def log_sculpt(name, seed):
+    """a fallen trunk lying along x, about 5 m long, slightly crooked, with two broken branch stubs"""
+    rnd = random.Random(seed); sk = Skeleton(rnd, 0.36); sk.V[0] = (-2.5, 0, 0.34)
+    mid = sk.grow(0, (0, 0.06, 0.37), 0.34, 0.12); sk.grow(mid, (2.5, -0.05, 0.33), 0.29, 0.12)
+    sk.grow(1, (-1.0, 0.75, 1.0), 0.05, 0.05); sk.grow(mid, (0.9, -0.7, 0.95), 0.05, 0.05)
+    wood_sculpt(name, sk, 700, 0)
+
+def stump_sculpt(name, seed):
+    """a sawn stump with roots spreading out and down into the ground"""
+    rnd = random.Random(seed); sk = Skeleton(rnd, 0.42); sk.V[0] = (0, 0, -0.15)
+    base = sk.grow(0, (0, 0, 0.22), 0.4, 0.02); sk.grow(base, (0.03, 0, 0.8), 0.36, 0.04)
+    for k in range(5):   # roots leave the trunk just above the ground and dive into it
+        a = k / 5 * math.tau + rnd.random() * 0.6; d = 0.8 + rnd.random() * 0.35
+        sk.grow(base, (math.cos(a) * d, math.sin(a) * d, -0.08), 0.09, 0.1)
+    wood_sculpt(name, sk, 600, 2, 0.55)
+
+log_sculpt('Log', 11)
+stump_sculpt('Stump', 12)
 flowers('Flower', 13)
 
 # ---------- event props: bales, posts, heads, tents (Blender axes, z up; sizes match what the game used before) ----------

@@ -599,9 +599,9 @@ function buildStage(tr){
     for(let q=0;q<200&&stumps.length<50;q++){const [x,z]=spot(W+7,60);if(near(x,z))continue;const s=0.7+fr()*0.6;stumps.push({x,y:groundY(x,z,0.6*s)-0.05,z,s,ry:fr()*6.3,c:new THREE.Color(0x6e5038)});solid(x,z,0.5*s)}
     for(let q=0;q<1400&&heads.length<700;q++){const [x,z]=spot(W+2.2,28);if(near(x,z))continue;const s=0.8+fr()*0.6,ry=fr()*6.3,y=groundY(x,z,0.3)+0.05;
       heads.push({x,y,z,s,ry,c:new THREE.Color(FL[Math.floor(fr()*FL.length)])});stems.push({x,y,z,s,ry,c:new THREE.Color(0x4a7a32)})}
-    const vc=(r=0.85)=>new THREE.MeshStandardMaterial({vertexColors:true,roughness:r});
+    const vc=(r=0.85,name='')=>new THREE.MeshStandardMaterial({name,vertexColors:true,roughness:r});
     instanced(sceneryGeo('Fern','soft'),windy(new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.85,side:THREE.DoubleSide}),0.06,0.1),ferns,false);
-    instanced(sceneryGeo('Log'),vc(0.95),logs); instanced(sceneryGeo('Stump'),vc(0.95),stumps);
+    instanced(sceneryGeo('Log'),vc(0.95,'log'),logs); instanced(sceneryGeo('Stump'),vc(0.95,'stump'),stumps);
     instanced(sceneryGeo('FlowerStems','up'),new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide}),stems,false);
     instanced(sceneryGeo('FlowerHeads','up'),new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.7,side:THREE.DoubleSide}),heads,false);
   }
