@@ -111,21 +111,6 @@ def grass(name, blades, seed, height, spread, lean):
         m.f.append((ids[-1][0], ids[-1][1], tip))
     make(name, m.v, m.f, m.k)
 
-def rock(name, seed):
-    """a stone chipped from a sphere by random flat cuts, squashed, with its base flattened to sit on the ground"""
-    rnd = random.Random(seed); bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=3, radius=1.0)
-    for k in range(11):
-        nrm = Vector((rnd.random() - 0.5, rnd.random() - 0.5, rnd.random() * 0.9 - 0.2)).normalized()
-        cut = bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=nrm * (0.72 + rnd.random() * 0.2), plane_no=nrm, clear_outer=True)
-        edges = [e for e in bm.edges if e.is_boundary]
-        if edges: bmesh.ops.holes_fill(bm, edges=edges, sides=0)
-    bmesh.ops.triangulate(bm, faces=bm.faces[:])
-    vs = [(v.co.x * 1.1, v.co.z * 0.85, -v.co.y) for v in bm.verts]
-    bm.verts.index_update()
-    fs = [tuple(v.index for v in f.verts) for f in bm.faces]; bm.free()
-    lo = min(v[1] for v in vs); hi = max(v[1] for v in vs)
-    make(name, vs, fs, [(0.5 + 0.5 * (v[1] - lo) / (hi - lo)) * (0.85 + rnd.random() * 0.15) for v in vs])
-
 # ---------- the models ----------
 # pine: six wide, drooping skirts with ragged branch tips; about 9.8 m tall at scale 1
 
@@ -269,7 +254,45 @@ conifer_sculpt('Spruce', [(2.0, 2.2, 1.6), (1.8, 2.0, 2.7), (1.55, 1.9, 3.8), (1
 
 grass('Grass', 18, 5, 0.9, 0.26, 0.26)
 
-rock('Rock', 7)
+# ---------- rocks ----------
+def rock_sculpt(name, seed, tris, squash=(1.1, 1.0, 0.85), cuts=9, layers=0.0):
+    """a stone sculpted like a real one: a sphere broken by flat fracture planes, voxel-remeshed and relaxed so the breaks read as worn
+    faces, lumped with layered noise and split by thin cracks (where two cells of cell noise meet); layered rock also gets the small
+    ledges of bedding planes. Vertex colours: dark in the cracks and underneath, lighter on top, speckled"""
+    rnd = random.Random(seed); bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=3, radius=1.0)
+    for k in range(cuts):
+        nrm = Vector((rnd.random() - 0.5, rnd.random() - 0.5, rnd.random() * 0.9 - 0.25)).normalized()
+        bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=nrm * (0.68 + rnd.random() * 0.22), plane_no=nrm, clear_outer=True)
+        edges = [e for e in bm.edges if e.is_boundary]
+        if edges: bmesh.ops.holes_fill(bm, edges=edges, sides=0)
+    me = bpy.data.meshes.new(name + 'Raw'); bm.to_mesh(me); bm.free()
+    o = bpy.data.objects.new(name + 'Raw', me); col.objects.link(o)
+    me = baked(o, [('REMESH', {'mode': 'VOXEL', 'voxel_size': 0.03}), ('SMOOTH', {'factor': 0.5, 'iterations': 1})])   # keeps the flat breaks, softens their edges
+    for v in me.vertices: v.co = Vector((v.co.x * squash[0], v.co.y * squash[1], v.co.z * squash[2]))
+    me.update(); off = Vector((seed * 3.1, seed * 1.7, seed * 2.3)); depth = {}; curv = {}
+    def rock_shade(v, what):
+        p = v.co + off
+        if what == 'move':
+            lump = noise.fractal(p * 1.6, 0.5, 2.0, 3) * 0.035
+            d, _ = noise.voronoi(p * 1.6, distance_metric='DISTANCE', exponent=2.5)
+            crack = max(0.0, 0.05 - (d[1] - d[0])) / 0.05   # 1 right on the line between two cells
+            depth[v.index] = crack; mv = v.normal * (lump - crack * crack * 0.06)
+            if layers:   # bedding planes: each layer steps in a little from the one below
+                saw = (v.co.z * 7 + noise.noise(p * 1.5) * 0.8) % 1.0; mv -= Vector((v.co.x, v.co.y, 0)) * layers * 0.05 * saw
+            return mv
+        if not curv:   # how far each point sits out from its neighbours: worn edges catch the light, hollows stay dark
+            acc = [Vector() for _ in me.vertices]; cnt = [0] * len(me.vertices)
+            for e in me.edges:
+                a, b = e.vertices; acc[a] += me.vertices[b].co; acc[b] += me.vertices[a].co; cnt[a] += 1; cnt[b] += 1
+            for w in me.vertices: curv[w.index] = w.normal.dot(w.co - acc[w.index] / max(1, cnt[w.index]))
+        c = depth.get(v.index, 0); up = 0.5 + 0.5 * v.normal.z; edge = max(-1.0, min(1.0, curv[v.index] / 0.008))
+        return (0.6 + 0.4 * up) * (1 - 0.45 * c * c) * (1 + 0.22 * edge) * (0.88 + 0.12 * noise.noise(p * 7)) * (0.92 + 0.08 * noise.noise(p * 0.8))
+    hi = finish(name + 'Hi', me, rock_shade); me2 = decimated(hi.data.copy(), tris); bpy.data.objects.remove(hi)
+    me2.color_attributes.active_color = me2.color_attributes.get('Col')
+    o = bpy.data.objects.new(name, me2); col.objects.link(o); lo_copy(o, 0.2); return o
+
+rock_sculpt('Rock', 7, 900, cuts=13)
+rock_sculpt('Rock2', 21, 900, (1.35, 1.0, 0.62), 6, 1.0)   # a flatter, layered slab
 
 # ---------- canyon ----------
 def layered_rock(name, seed, layers, sides=28):
