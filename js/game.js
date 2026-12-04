@@ -1324,7 +1324,8 @@ function frame(now){
   } else if(state==='count'){
     const before=Math.ceil(race.count); race.count-=dt; const c=Math.ceil(race.count);
     if(c!==before&&c>0&&c<=3)beep(660);
-    {const el=$('#count'),t=race.count>0&&c<=3?String(c):'';if(el.textContent!==t){el.textContent=t;el.classList.remove('pop');void el.offsetWidth;if(t)el.classList.add('pop')}}   // restart the punch for each new number if(race.count<=0){state='race';say('GO',1);beep(1320,0.3)}
+    {const el=$('#count'),t=race.count>0&&c<=3?String(c):'';if(el.textContent!==t){el.textContent=t;el.classList.remove('pop');void el.offsetWidth;if(t)el.classList.add('pop')}}   // restart the punch for each new number
+    if(race.count<=0){state='race';say('GO',1);beep(1320,0.3)}
   }
   // draw the car between its last two physics positions, so motion is smooth at any screen refresh rate
   const al=(state==='race'||state==='done')?acc/H:1, L=(a,b)=>a+(b-a)*al;
