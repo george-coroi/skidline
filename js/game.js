@@ -615,10 +615,11 @@ function buildStage(tr){
     for(let q=0;q<1400&&heads.length<700;q++){const [x,z]=spot(W+2.2,28);if(near(x,z))continue;const s=0.8+fr()*0.6,ry=fr()*6.3,y=groundY(x,z,0.3)+0.05;
       heads.push({x,y,z,s,ry,c:new THREE.Color(FL[Math.floor(fr()*FL.length)])});stems.push({x,y,z,s,ry,c:new THREE.Color(0x4a7a32)})}
     const vc=(r=0.85,name='')=>new THREE.MeshStandardMaterial({name,vertexColors:true,roughness:r});
-    instanced(sceneryGeo('Fern','soft'),windy(new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.85,side:THREE.DoubleSide}),0.06,0.1),ferns,false);
+    instanced(sceneryGeo('Fern','soft'),windy(new THREE.MeshStandardMaterial({name:'fern',vertexColors:true,roughness:0.85,side:THREE.DoubleSide}),0.06,0.1),ferns,false);
     instanced(sceneryGeo('Log'),vc(0.95,'log'),logs); instanced(sceneryGeo('Stump'),vc(0.95,'stump'),stumps);
     instanced(sceneryGeo('FlowerStems','up'),new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide}),stems,false);
-    instanced(sceneryGeo('FlowerHeads','up'),new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.7,side:THREE.DoubleSide}),heads,false);
+    instanced(sceneryGeo('FlowerHeads','up'),new THREE.MeshStandardMaterial({name:'flower',vertexColors:true,roughness:0.7,side:THREE.DoubleSide}),heads,false);
+    const gold=new THREE.Color(0xd9a032); instanced(sceneryGeo('FlowerEyes','up'),new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.8}),heads.map(h=>({...h,c:gold})),false);
   }
 
   for(const p of ponds){const w=new THREE.Mesh(new THREE.CircleGeometry(p.r*1.45,48).rotateX(-Math.PI/2),biome.name==='Alpine'?

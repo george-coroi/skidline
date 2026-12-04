@@ -403,35 +403,63 @@ saguaro_sculpt('Saguaro', 5)
 
 # ---------- forest floor ----------
 def fern(name, seed, fronds=8):
-    """arching fronds with ragged leaflet edges, dark at the heart and light at the tips"""
-    rnd = random.Random(seed); m = Mesh(); segs = 8
+    """a fern clump: arching fronds, each a thin stem with paired leaflets that grow longest a third of the way out and taper to the
+    tip. Leaflets sweep forward, droop at the end and fold along the midrib, so the clump reads as feathery rather than as a few flat
+    blades. The last two fronds are young ones, shorter and more upright. Dark at the heart, light at the tips"""
+    rnd = random.Random(seed); m = Mesh(); up = Vector((0, 1, 0))
+    def bez(a, b, c, t): return a * (1 - t) ** 2 + b * (2 * (1 - t) * t) + c * (t * t)
     for k in range(fronds):
-        a = k / fronds * math.tau + rnd.random() * 0.4; L = 0.8 + rnd.random() * 0.45; rise = 0.45 + rnd.random() * 0.2
-        dx, dz = math.cos(a), math.sin(a); px_, pz_ = -dz, dx; prev = None
-        for j in range(segs + 1):
-            t = j / segs; r = L * t; y = rise * math.sin(t * math.pi * 0.85) - 0.15 * t * t
-            w = 0.2 * math.sin(t * math.pi) ** 0.7 * (0.55 if j % 2 else 1.0)
-            c = (dx * r, y, dz * r); k_ = 0.45 + 0.55 * t
-            row = (m.add((c[0] - px_ * w, c[1] - 0.03 * (j % 2), c[2] - pz_ * w), k_), m.add(c, k_ + 0.05), m.add((c[0] + px_ * w, c[1] - 0.03 * (j % 2), c[2] + pz_ * w), k_))
-            if prev:
-                m.f += [(prev[0], prev[1], row[1], row[0]), (prev[1], prev[2], row[2], row[1])]
+        young = k >= fronds - 2; a = k / fronds * math.tau + (rnd.random() - 0.5) * 0.5
+        L = (0.55 if young else 0.95) + rnd.random() * 0.35; rise = (0.6 if young else 0.42) + rnd.random() * 0.22
+        d = Vector((math.cos(a), 0, math.sin(a))); side = Vector((-d.z, 0, d.x))
+        P0, P1, P2 = d * 0.04 + up * 0.02, d * (L * 0.35) + up * (rise * 1.3), d * L + up * (rise * (0.55 if young else 0.22))
+        N = 11; prev = None
+        for j in range(N + 1):   # the stem: a thin ribbon
+            t = j / N; c = bez(P0, P1, P2, t); w = 0.014 * (1 - 0.7 * t); kk = 0.35 + 0.45 * t
+            row = (m.add(c - side * w, kk), m.add(c + side * w, kk))
+            if prev: m.f.append((prev[0], prev[1], row[1], row[0]))
             prev = row
+        for j in range(N):   # leaflet pairs
+            t = 0.1 + 0.88 * (j + 0.5) / N; c = bez(P0, P1, P2, t); tang = (bez(P0, P1, P2, t + 0.01) - c).normalized()
+            f = (t - 0.1) / 0.88; l = L * (0.05 + 0.27 * (4 * f * (1 - f)) ** 0.6 * (1 - 0.35 * f))
+            for s in (-1, 1):
+                dv = (side * (s * 0.85) + tang * 0.5).normalized(); wv = (tang - dv * tang.dot(dv)).normalized()
+                ll = l * (0.9 + rnd.random() * 0.2); droop = 0.35 + 0.3 * f; k0 = (0.4 + 0.55 * t) * (0.93 + rnd.random() * 0.1)
+                pt = lambda q, wq: c + dv * (ll * q) - up * (droop * ll * q * q + abs(wq) * ll * 0.3) + wv * (ll * wq)   # edges sit below the midrib
+                b, tip, mid = m.add(c, k0 * 0.8), m.add(pt(1, 0), k0 * 1.08), m.add(pt(0.45, 0), k0)
+                lft, rgt = m.add(pt(0.4, 0.22), k0 * 0.92), m.add(pt(0.4, -0.22), k0 * 0.92)
+                fs = [(b, lft, mid), (b, mid, rgt), (lft, tip, mid), (mid, tip, rgt)]; m.f += fs if s < 0 else [q[::-1] for q in fs]   # every leaflet faces up
     make(name, m.v, m.f, m.k)
 
 def flowers(name, seed, n=7):
-    """a clump of thin stems (one object) and five-petal heads (another), so the game can tint heads and stems apart"""
-    rnd = random.Random(seed); st = Mesh(); hd = Mesh()
+    """a clump of wildflowers: curved three-sided stems with a leaf each and a rosette of leaves at the foot (one object, tinted
+    green), cupped six-petal heads (another, tinted per clump) and a domed eye in each (a third, tinted gold)"""
+    rnd = random.Random(seed); st = Mesh(); hd = Mesh(); ey = Mesh(); up = Vector((0, 1, 0))
+    def leaf(m, base, dv, l, w, k):   # folded along its middle, drooping at the tip
+        wv = Vector((-dv.z, 0, dv.x)).normalized() * w; mid = base + dv * (l * 0.45)
+        b, t, M_ = m.add(base, k * 0.7), m.add(base + dv * l - up * (0.25 * l), k), m.add(mid, k)
+        L_, R_ = m.add(mid + wv - up * (w * 0.4), k * 0.9), m.add(mid - wv - up * (w * 0.4), k * 0.9)
+        m.f += [(b, L_, M_), (b, M_, R_), (L_, t, M_), (M_, t, R_)]
+    for q in range(5):
+        a = q / 5 * math.tau + rnd.random() * 0.5; leaf(st, Vector((0, 0.01, 0)), Vector((math.cos(a), 0.55, math.sin(a))).normalized(), 0.18 + rnd.random() * 0.06, 0.035, 0.75)
     for k in range(n):
-        a = rnd.random() * math.tau; d = rnd.random() ** 0.5 * 0.25; x, z = math.cos(a) * d, math.sin(a) * d; h = 0.3 + rnd.random() * 0.25
-        lean = (rnd.random() - 0.5) * 0.12; tx, tz = x + lean, z + lean * 0.5
-        b0, b1 = st.add((x - 0.012, 0, z), 0.5), st.add((x + 0.012, 0, z), 0.5); t0, t1 = st.add((tx - 0.008, h, tz), 0.9), st.add((tx + 0.008, h, tz), 0.9)
-        st.f.append((b0, b1, t1, t0))
-        c = hd.add((tx, h + 0.03, tz), 0.75); r = 0.06 + rnd.random() * 0.03; ring = []
-        for p in range(10):
-            ang = p / 10 * math.tau; rr = r if p % 2 == 0 else r * 0.45
-            ring.append(hd.add((tx + math.cos(ang) * rr, h + 0.01, tz + math.sin(ang) * rr), 1.0))
-        for p in range(10): hd.f.append((c, ring[(p + 1) % 10], ring[p]))
-    make(name + 'Stems', st.v, st.f, st.k); make(name + 'Heads', hd.v, hd.f, hd.k)
+        a = rnd.random() * math.tau; d = rnd.random() ** 0.5 * 0.22; h = 0.3 + rnd.random() * 0.25
+        lean = Vector(((rnd.random() - 0.5) * 0.14, 0, (rnd.random() - 0.5) * 0.14))
+        pts = [Vector((math.cos(a) * d, 0, math.sin(a) * d)) + lean * (s * s) + up * (h * s) for s in (0, 0.35, 0.7, 1)]
+        rings = [[st.add(p + Vector((math.cos(e * 2.094), 0, math.sin(e * 2.094))) * (0.006 * (1 - 0.1 * i)), 0.5 + 0.13 * i) for e in range(3)] for i, p in enumerate(pts)]
+        for i in range(3):
+            for e in range(3): st.f.append((rings[i][e], rings[i + 1][e], rings[i + 1][(e + 1) % 3], rings[i][(e + 1) % 3]))   # faces outward
+        la = rnd.random() * math.tau; leaf(st, pts[1], Vector((math.cos(la), 0.6, math.sin(la))).normalized(), 0.09, 0.022, 0.85)
+        top = pts[-1]; nrm = (up + lean * 1.8).normalized(); u = nrm.cross(Vector((1, 0, 0))).normalized(); v = nrm.cross(u)
+        R = 0.055 + rnd.random() * 0.03; spin = rnd.random() * math.tau; c0 = top + nrm * 0.008
+        for p in range(6):   # each petal dips along its middle and lifts at the tip: together they make a shallow cup
+            ang = spin + p / 6 * math.tau; dv = u * math.cos(ang) + v * math.sin(ang); wv = u * -math.sin(ang) + v * math.cos(ang)
+            b, mm, t = hd.add(c0 + dv * (R * 0.12), 0.72), hd.add(c0 + dv * (R * 0.55) + nrm * (R * 0.08), 0.85), hd.add(c0 + dv * R + nrm * (R * 0.32), 1.0)
+            l_, r_ = hd.add(c0 + dv * (R * 0.55) + wv * (R * 0.28) + nrm * (R * 0.18), 0.92), hd.add(c0 + dv * (R * 0.55) - wv * (R * 0.28) + nrm * (R * 0.18), 0.92)
+            hd.f += [(b, mm, l_), (b, r_, mm), (l_, mm, t), (mm, r_, t)]   # top side up: the game lights these from above
+        e0 = ey.add(top + nrm * (R * 0.3), 1.0); ring = [ey.add(top + nrm * 0.01 + (u * math.cos(e * 1.047) + v * math.sin(e * 1.047)) * (R * 0.28), 0.75) for e in range(6)]
+        for e in range(6): ey.f.append((e0, ring[e], ring[(e + 1) % 6]))
+    make(name + "Stems", st.v, st.f, st.k); make(name + "Heads", hd.v, hd.f, hd.k); make(name + "Eyes", ey.v, ey.f, ey.k)
 
 # ---------- spectators ----------
 def person_sculpt(name):
