@@ -638,7 +638,7 @@ function buildStage(tr){
       const s=rMin+cr()*(rMax-rMin), i=Math.floor(cr()*n), sd=cr()<0.5?-1:1, off=W+s+6+cr()*offMax, x=px[i]+tz[i]*off*sd, z=pz[i]-tx[i]*off*sd;
       if(!clearOf(x,z,s*1.15))continue;
       out.push({x,y:groundY(x,z,s*0.9)-0.5,z,s,sy:s*hMul*(0.7+cr()*0.6),ry:cr()*6.3,c:new THREE.Color(biome.rock).lerp(SAND,cr()*0.35).offsetHSL((cr()-0.5)*0.02,0,(cr()-0.5)*0.08)})}return out};
-    const buttes=forms(26,9,22,110,0.75), spires=forms(30,2.5,5.5,60,1.1), rockMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.92,flatShading:true});
+    const buttes=forms(26,9,22,110,0.75), spires=forms(30,2.5,5.5,60,1.1), rockMat=new THREE.MeshStandardMaterial({name:'mesa',vertexColors:true,roughness:0.92});
     instanced(sceneryGeo('Butte'),rockMat,buttes); instanced(sceneryGeo('Spire'),rockMat,spires);
     // big rocks go in every 10 m collision cell they cover (the car only checks cells next to its own)
     for(const t of [...buttes,...spires]){const R=0.95*t.s,o={x:t.x,z:t.z,r:R};for(let a=Math.floor((t.x-R)/10)-1;a<=Math.floor((t.x+R)/10)+1;a++)for(let b=Math.floor((t.z-R)/10)-1;b<=Math.floor((t.z+R)/10)+1;b++){const k=a+','+b;if(!obstacles.has(k))obstacles.set(k,[]);obstacles.get(k).push(o)}}

@@ -295,34 +295,6 @@ rock_sculpt('Rock', 7, 900, cuts=13)
 rock_sculpt('Rock2', 21, 900, (1.35, 1.0, 0.62), 6, 1.0)   # a flatter, layered slab
 
 # ---------- canyon ----------
-def layered_rock(name, seed, layers, sides=28):
-    """a butte or spire: one rough outline shared by every layer, cut by deep vertical gullies, so the walls read as straight
-    eroded cliffs; each sandstone layer is a few per cent wider or narrower than the one below (small ledges), built from
-    several slightly wobbling rings, the layers alternate light and dark like strata, and a skirt of scree sits round the foot.
-    Flat top"""
-    rnd = random.Random(seed); m = Mesh()
-    gully = [0.0] * sides
-    for g in range(sides // 4):   # a few grooves, each one to two sides wide, running the full height
-        c = rnd.randrange(sides); d = 0.15 + rnd.random() * 0.15
-        for o in (-1, 0, 1): gully[(c + o) % sides] = max(gully[(c + o) % sides], d * (1 if o == 0 else 0.4 * rnd.random()))
-    outline = [1 + 0.09 * math.sin(i / sides * math.tau * 3 + seed) + 0.05 * math.sin(i / sides * math.tau * 7 + seed * 2) + (rnd.random() - 0.5) * 0.08 - gully[i] for i in range(sides)]
-    dark = [1 - gully[i] * 2.2 for i in range(sides)]   # grooves sit in shade
-    ring = lambda r, y, k, lean=0.0: [m.add((math.cos(i / sides * math.tau) * r * outline[i] * (1 + (rnd.random() - 0.5) * lean), y, math.sin(i / sides * math.tau) * r * outline[i] * (1 + (rnd.random() - 0.5) * lean)), k * dark[i]) for i in range(sides)]
-    def join(lo, hi):
-        for i in range(sides):
-            j = (i + 1) % sides; m.f.append((lo[i], lo[j], hi[j], hi[i]))
-    foot = ring(layers[0][0] * 1.35, -0.05, 0.55, 0.2)   # scree skirt
-    prev = ring(layers[0][0] * 1.02, layers[0][1] * 0.35, 0.7, 0.06); join(foot, prev); y = layers[0][1] * 0.35
-    for li, (r, h) in enumerate(layers):
-        shade = (0.8 if li % 2 else 1.0) * (0.8 + 0.2 * li / len(layers))
-        lo = ring(r, y, shade * 0.9, 0.04); join(prev, lo); prev = lo
-        for q in (1, 2, 3):   # wobbling rings up the layer, narrowing slightly
-            hi = ring(r * (1 - 0.005 * q) * (0.97 + rnd.random() * 0.06), y + h * q / 3, shade * (0.92 + 0.03 * q), 0.07); join(prev, hi); prev = hi
-        y += h
-    c = m.add((0, y + 0.01, 0), 1.0)
-    for i in range(sides): m.f.append((c, prev[(i + 1) % sides], prev[i]))
-    make(name, m.v, m.f, m.k)
-
 def sweep(m, path, radius, ribs=12, rib=0.13, cap=True, shade=1.0):
     """a ribbed tube along a path (list of points), radius per point; rounded cap at the end"""
     def frame(i):
@@ -346,8 +318,35 @@ def sweep(m, path, radius, ribs=12, rib=0.13, cap=True, shade=1.0):
         tip = m.add(tuple(Vector(p) + d * radius[-1] * 0.9), shade)
         for k in range(N): m.f.append((rings[-1][k], rings[-1][(k + 1) % N], tip))
 
-layered_rock('Butte', 8, [(1.0, 0.3), (0.97, 0.22), (0.95, 0.34), (0.96, 0.18), (0.92, 0.3), (0.9, 0.16)])
-layered_rock('Spire', 9, [(1.0, 0.3), (0.95, 0.3), (0.88, 0.35), (0.82, 0.3), (0.76, 0.35), (0.7, 0.3), (0.64, 0.35), (0.6, 0.25), (0.74, 0.14)], 20)
+def mesa_sculpt(name, seed, height, layers, profile, tris):
+    """a butte or spire carved from a dense column: sandstone layers that each step in a little (ledges), deep vertical gullies,
+    rough erosion and a scree skirt at the foot. profile(t) gives the radius at height fraction t. Colours: alternating light and
+    dark layers, gullies in shade, ledge tops and the flat summit lighter"""
+    bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=True, segments=48, radius1=1, radius2=1, depth=height, matrix=__import__('mathutils').Matrix.Translation((0, 0, height / 2)))
+    me = bpy.data.meshes.new(name + 'Raw'); bm.to_mesh(me); bm.free(); o = bpy.data.objects.new(name + 'Raw', me); col.objects.link(o)
+    me = baked(o, [('REMESH', {'mode': 'VOXEL', 'voxel_size': 0.022})])
+    off = seed * 7.3; info = {}; nz = noise.noise
+    for v in me.vertices:
+        x, y, z = v.co; t = max(0.0, min(1.0, z / height)); a = math.atan2(y, x); ca, sa = math.cos(a), math.sin(a)
+        band = t * layers + 0.5 * nz((t * 3 + off, 0.5, 0.5)) + 0.25 * nz((ca * 1.5 + off, sa * 1.5, t * 2))   # uneven layer thickness
+        fr = band % 1.0; sm = lambda e0, e1, x: max(0.0, min(1.0, (x - e0) / (e1 - e0))) ** 2 * (3 - 2 * max(0.0, min(1.0, (x - e0) / (e1 - e0))))
+        lip = sm(0.72, 0.8, fr) * (1 - sm(0.94, 1.0, fr))   # a thin hard band juts out near the top of each layer; the rest is sheer cliff
+        g = max(0.0, nz((ca * 3.4 + off, sa * 3.4, z * 0.25))); gully = 0.24 * g ** 1.5
+        rough = noise.fractal((ca * 9 + off, sa * 9, z * 0.8), 0.5, 2.0, 3) * 0.025   # vertical fluting from run-off
+        f = profile(t) * (0.97 + 0.035 * lip - gully + rough) * (1 + 0.16 * nz((ca * 1.1 + off, sa * 1.1, 0.3)))   # broad lobes: not a perfect circle
+        v.co.x, v.co.y = x * f, y * f
+        info[v.index] = (int(band) % 2, gully, t, lip)
+    me.update()
+    def sh(v, what):
+        if what == 'move': return Vector()
+        odd, gully, t, lip = info[v.index]
+        return (0.86 if odd else 1.0) * (1 + 0.08 * lip) * (1 - gully * 2.0) * (0.72 + 0.28 * max(0, v.normal.z)) * (0.82 + 0.18 * t) * (0.92 + 0.08 * nz(v.co * 5))
+    hi = finish(name + 'Hi', me, sh); me2 = decimated(hi.data.copy(), tris); bpy.data.objects.remove(hi)
+    me2.color_attributes.active_color = me2.color_attributes.get('Col'); o = bpy.data.objects.new(name, me2); col.objects.link(o)
+
+skirt = lambda t: 0.35 * max(0, 1 - t / 0.12) ** 2   # scree piled round the foot
+mesa_sculpt('Butte', 8, 1.55, 6, lambda t: 1.0 - 0.07 * t + skirt(t), 2600)
+mesa_sculpt('Spire', 9, 2.8, 9, lambda t: (0.74 if t > 0.94 else 1.0 - 0.42 * t) + skirt(t), 2200)   # a hard cap stone on top
 def saguaro_sculpt(name, seed):
     """one smooth body (Skin modifier, so the arms grow out of the trunk without seams), arms bending out and up, and ribs running
     along every limb: the rib angle is measured round the nearest bit of skeleton. Grooves dark, rib crests and the crown light"""
