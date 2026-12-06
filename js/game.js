@@ -185,7 +185,7 @@ const LOOKS={now:{sun:0xffc68a,si:3.1,hemi:0.35,exp:1,sat:0.94,con:0.12,warm:1,v
   sunset:{sun:0xff9a52,si:3.6,hemi:0.4,exp:1.0,sat:1.12,con:0.14,warm:2.2,vig:0.4,lift:0.01,gold:0.7,hz:[0xffb070,0.35],top:[0x5b7fb8,0.3],fog:1.1},
   crisp:{sun:0xeef4ff,si:3.3,hemi:0.6,exp:1.12,sat:1.0,con:0.1,warm:-0.6,vig:0.2,lift:0.02,gold:0,hz:[0xd7e6f5,0.5],top:[0x6a9ad6,0.4],fog:1.4},
   moody:{sun:0xffd9ad,si:3.2,hemi:0.45,exp:1.0,sat:0.92,con:0.32,warm:0.7,vig:0.55,lift:0.03,gold:0.35,hz:[0xb9c2c4,0.4],top:[0x56708c,0.5],fog:0.9}};
-const LOOK=LOOKS[new URLSearchParams(location.search).get('look')]??LOOKS.now;
+const LOOK=LOOKS[new URLSearchParams(location.search).get('look')]??LOOKS.pastel;   // pastel is the default look: light and airy
 const hemi=new THREE.HemisphereLight(0xa9c6ff,0x444444,LOOK.hemi);   // most fill light now comes from the sky environment map scene.add(hemi);
 const sun=new THREE.DirectionalLight(LOOK.sun,LOOK.si); scene.add(sun,sun.target);
 const GOLD=new THREE.Color(0xffcf9a);
