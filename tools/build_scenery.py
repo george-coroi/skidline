@@ -277,6 +277,38 @@ def bush_sculpt(name, seed):
 broadleaf_sculpt('Broadleaf', 3)
 
 from mathutils import Euler
+def fir_fronds(o, boughs, pairs, seed):
+    """each branch is a drooping frond, like a fern's: a stem from the trunk with paired, narrow needle leaflets that sweep forward
+    and hang down, longest near the trunk. Layered round a dark core they read as a real fir. Inner and lower parts are darker"""
+    rnd = random.Random(seed); bm = bmesh.new(); bm.from_mesh(o.data); ca = bm.verts.layers.float_color.get('Col'); up = Vector((0, 0, 1))
+    for v in bm.verts: c = v[ca]; v[ca] = (c[0] * 0.8, c[1] * 0.8, c[2] * 0.8, 1)   # the core sits in shade
+    top = max(b[2] + b[3] for b in boughs)
+    def tri(a, b, c, nn, ks):
+        vs = [bm.verts.new(q) for q in (a, b, c)]
+        if (b - a).cross(c - a).dot(nn) < 0: vs[1], vs[2] = vs[2], vs[1]; ks = (ks[0], ks[2], ks[1])
+        for v, kk in zip(vs, ks): v[ca] = (kk, kk, kk * 0.97, 1)
+        bm.faces.new(vs)
+    bez = lambda a, b, c, t: a * (1 - t) ** 2 + b * (2 * (1 - t) * t) + c * (t * t)
+    for (a, L, base, h, r) in boughs:
+        d = Vector((math.cos(a), math.sin(a), 0)); side = Vector((-d.y, d.x, 0)); y0 = base + h * 0.42
+        P0, P1, P2 = up * y0 + d * 0.1, up * (y0 + 0.1) + d * (L * 0.45), up * (y0 - h * 0.32) + d * (L * 1.08)
+        prev = None
+        for j in range(pairs + 1):   # the stem
+            t = j / pairs; c = bez(P0, P1, P2, t); w = 0.05 * (1 - 0.7 * t); row = (c - side * w, c + side * w)
+            if prev: tri(prev[0], prev[1], row[1], up, (0.3,) * 3); tri(prev[0], row[1], row[0], up, (0.3,) * 3)
+            prev = row
+        for j in range(pairs):
+            t = 0.08 + 0.9 * (j + 0.5) / pairs; c = bez(P0, P1, P2, t); tang = (bez(P0, P1, P2, min(1, t + 0.02)) - c).normalized()
+            l = L * (0.55 * (1 - 0.6 * t) + 0.08) * (0.9 + rnd.random() * 0.2)
+            k = (0.42 + 0.55 * (c.z / top)) * (0.7 + 0.3 * t) * (0.92 + rnd.random() * 0.16)
+            for sd, lift, ll in ((-1, 0, l), (1, 0, l), (-1, 0.45, l * 0.7), (1, 0.45, l * 0.7)):   # a drooping layer and a shorter upturned one: body, not a flat comb
+                dv = (side * (sd * 0.8) + tang * 0.6 + up * lift).normalized(); wv = (tang - dv * tang.dot(dv)).normalized()
+                pt = lambda q, wq: c + dv * (ll * q) - up * (ll * 0.45 * q * q + abs(wq) * ll * 0.25) + wv * (ll * wq)
+                b, tip, mid = c, pt(1, 0), pt(0.45, 0)
+                lft, rgt = pt(0.4, 0.2), pt(0.4, -0.2)
+                for q in ((b, lft, mid), (b, mid, rgt), (lft, tip, mid), (mid, tip, rgt)): tri(*q, up, (k * 0.8, k, k * 1.08))
+    bm.to_mesh(o.data); bm.free(); o.data.update()
+
 def conifer_sculpt(name, tiers, n, seed, trunk_h, trunk_r, tris, snow=False):
     """a fir: each tier is a ring of long, drooping branch clumps (elongated ellipsoids pointing out and down) round a core,
     all fused into one mass. Tiers are (radius, height, base) in game units, as for conifer()"""
@@ -287,19 +319,25 @@ def conifer_sculpt(name, tiers, n, seed, trunk_h, trunk_r, tris, snow=False):
     z = tiers[0][2]
     while z < tip - 0.2:   # a continuous core that tapers to the tip, so no tier floats and the leader grows out of the crown
         f = (z - tiers[0][2]) / (tip - tiers[0][2]); balls.append((0, 0, z, 0.1 + 0.6 * (1 - f) ** 1.5, 1.4)); z += 0.3
+    core = [(0, 0, b[2], b[3] * 0.9 + 0.05, 1.4) for b in balls if b[2] > tiers[0][2] + 0.9]   # for near trees: a fuller core cone under the fronds
+    boughs = []
     for (r, h, base) in tiers:
         spin = rnd.random() * math.tau; base += (rnd.random() - 0.5) * 0.25
         for i in range(n):
-            a = spin + i / n * math.tau + (rnd.random() - 0.5) * 0.45; L = r * (0.75 + rnd.random() * 0.4)
+            a = spin + i / n * math.tau + (rnd.random() - 0.5) * 0.45; L = r * (0.75 + rnd.random() * 0.4); boughs.append((a, L, base, h, r))
             for t, sz in ((0.35, 0.5), (0.65, 0.4), (0.92, 0.28)):   # three clumps along the branch, drooping more towards the tip
                 j = (rnd.random() - 0.5) * 0.25
                 balls.append((math.cos(a + j * 0.3) * L * t, math.sin(a + j * 0.3) * L * t, base + h * (0.36 - 0.3 * t) + j, max(0.3, r * sz), (1.0, 0.8, 0.42), Euler((0, 0.3 + 0.35 * t, a))))
             b = a + math.pi / n   # a smaller upturned tuft between branches, so the outline isn't a regular star
             balls.append((math.cos(b) * r * 0.5, math.sin(b) * r * 0.5, base + h * 0.3, max(0.22, r * 0.28), 1.0))
-    leaves = blob_canopy(name + 'Leaves', balls, tris, 0.13, 0.45, ('needle', 850, 0.8, seed))
+    blob_canopy(name + 'Leaves', balls, tris, 0.13, 0.45)   # the solid clump version stays for the middle distance (Lo) and distant woods (Far)
+    bpy.data.objects.remove(bpy.data.objects[name + 'Leaves'])
+    leaves = blob_canopy(name + 'Core', core, 900, 0.13, 0.9)   # near trees: a slim core dressed in fronds
+    for t in ('Lo', 'Far'): bpy.data.objects.remove(bpy.data.objects[name + 'Core' + t])
+    leaves.name = leaves.data.name = name + 'Leaves'; fir_fronds(leaves, boughs, 8, seed)
     if snow:   # snow lies on the faces that look up: copy them, lifted a little
         me = leaves.data; bm = bmesh.new(); bm.from_mesh(me)
-        bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.normal.z < 0.55], context='FACES')
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.normal.z < 0.8], context='FACES')
         for v in bm.verts: v.co += v.normal * 0.06 + Vector((0, 0, 0.03))
         sm = bpy.data.meshes.new(name + 'Snow'); bm.to_mesh(sm); bm.free()
         ca = sm.color_attributes.get('Col'); sm.color_attributes.active_color = ca
