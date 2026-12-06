@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Skidline – colour looks</title>
+<style>
+  body{margin:0;background:#16181c;color:#eee8dc;font:15px/1.4 system-ui,sans-serif}
+  header{padding:18px 22px 4px;display:flex;flex-wrap:wrap;gap:14px;align-items:end;justify-content:space-between}
+  h1{margin:0 0 4px;font-size:20px}
+  p{margin:0;color:#a9a397}
+  .tabs{display:flex;gap:6px}
+  .tabs button{background:#24272d;color:#eee8dc;border:1px solid #33373e;border-radius:8px;padding:7px 14px;font:inherit;cursor:pointer}
+  .tabs button.on{background:#e9a64a;color:#16181c;border-color:#e9a64a}
+  section{padding:16px 22px 6px}
+  .head{display:flex;align-items:baseline;gap:12px;margin-bottom:8px}
+  .head b{font-size:17px}
+  .head span{color:#a9a397}
+  .head a{margin-left:auto;color:#e9a64a;text-decoration:none;font-weight:600}
+  .head a:hover{text-decoration:underline}
+  .row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  figure{margin:0}
+  img{width:100%;aspect-ratio:1100/620;object-fit:cover;border-radius:8px;display:block;background:#202328}
+  figcaption{color:#8d887d;font-size:12px;padding:3px 2px 0}
+  @media (max-width:760px){.row{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Colour looks for the whole game</h1><p>Same moment on each stage, seven looks. "Now" is the game today. Click "Play this look" to drive it.</p></div>
+  <div class="tabs"><button class="on" data-v="chase">Behind the car</button><button data-v="valley">Overview</button></div>
+</header>
+<main id="m"></main>
+<script>
+const LOOKS = [
+  ['now', 'Now', 'the game today: warm, hazy'],
+  ['daylight', 'Daylight', 'clear blue sky, clean midday light'],
+  ['vivid', 'Vivid', 'rich colour, strong sun, long view'],
+  ['pastel', 'Pastel', 'soft, light and airy'],
+  ['sunset', 'Sunset', 'low orange sun, warm glow'],
+  ['crisp', 'Crisp', 'cool morning, clean whites'],
+  ['moody', 'Moody', 'film-like contrast, darker edges'],
+];
+const STAGES = [['forest', 'Forest'], ['alpine', 'Alpine'], ['canyon', 'Canyon']];
+let view = 'chase';
+const m = document.getElementById('m');
+function draw() {
+  m.innerHTML = LOOKS.map(([id, name, desc]) => `<section><div class="head"><b>${name}</b><span>${desc}</span><a href="./?look=${id}">Play this look →</a></div>
+    <div class="row">${STAGES.map(([s, sn]) => `<figure><img loading="lazy" src="looks/${id}-${s}-${view}.jpg" alt="${name} look on the ${sn} stage"><figcaption>${sn}</figcaption></figure>`).join('')}</div></section>`).join('');
+}
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  view = b.dataset.v; document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b)); draw();
+});
+draw();
+</script>
+</body>
+</html>

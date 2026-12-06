@@ -176,8 +176,18 @@ renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1
 document.body.prepend(renderer.domElement);
 const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,0.5,1200);
 // golden hour: a low, warm sun for long shadows, and a cool sky fill so the shade stays blue rather than grey
-const hemi=new THREE.HemisphereLight(0xa9c6ff,0x444444,0.35);   // most fill light now comes from the sky environment map scene.add(hemi);
-const sun=new THREE.DirectionalLight(0xffc68a,3.1); scene.add(sun,sun.target);
+// colour looks, picked with ?look=name: sun colour and strength, sky fill, exposure, then the final grade (saturation, contrast, warmth, vignette, lifted shadows)
+// also the sky: gold = warm haze at the horizon, hz = horizon tint [colour, amount], top = sky overhead tint, fog = how far you see (x)
+const LOOKS={now:{sun:0xffc68a,si:3.1,hemi:0.35,exp:1,sat:0.94,con:0.12,warm:1,vig:0.42,lift:0,gold:0.3,fog:1},
+  daylight:{sun:0xfff3e2,si:3.8,hemi:0.6,exp:1.1,sat:1.12,con:0.12,warm:0.2,vig:0.2,lift:0,gold:0.08,hz:[0xbfdcf2,0.45],top:[0x3f86d8,0.6],fog:1.7},
+  vivid:{sun:0xffe6c4,si:3.6,hemi:0.5,exp:1.08,sat:1.35,con:0.2,warm:0.4,vig:0.25,lift:0,gold:0.15,hz:[0xa8d4f0,0.35],top:[0x2f7fe0,0.7],fog:1.8},
+  pastel:{sun:0xfff4e6,si:3.0,hemi:0.8,exp:1.22,sat:0.85,con:0,warm:0.4,vig:0.1,lift:0.06,gold:0.2,hz:[0xf2e6f0,0.35],top:[0x9cc3ec,0.4],fog:1.2},
+  sunset:{sun:0xff9a52,si:3.6,hemi:0.4,exp:1.0,sat:1.12,con:0.14,warm:2.2,vig:0.4,lift:0.01,gold:0.7,hz:[0xffb070,0.35],top:[0x5b7fb8,0.3],fog:1.1},
+  crisp:{sun:0xeef4ff,si:3.3,hemi:0.6,exp:1.12,sat:1.0,con:0.1,warm:-0.6,vig:0.2,lift:0.02,gold:0,hz:[0xd7e6f5,0.5],top:[0x6a9ad6,0.4],fog:1.4},
+  moody:{sun:0xffd9ad,si:3.2,hemi:0.45,exp:1.0,sat:0.92,con:0.32,warm:0.7,vig:0.55,lift:0.03,gold:0.35,hz:[0xb9c2c4,0.4],top:[0x56708c,0.5],fog:0.9}};
+const LOOK=LOOKS[new URLSearchParams(location.search).get('look')]??LOOKS.now;
+const hemi=new THREE.HemisphereLight(0xa9c6ff,0x444444,LOOK.hemi);   // most fill light now comes from the sky environment map scene.add(hemi);
+const sun=new THREE.DirectionalLight(LOOK.sun,LOOK.si); scene.add(sun,sun.target);
 const GOLD=new THREE.Color(0xffcf9a);
 const windU={value:0};
 function windy(m,amt=0.05,from=1){   // trees and grass sway: shift vertices sideways by height, phase from the instance position
@@ -252,9 +262,9 @@ const speedBlur=new ShaderPass({uniforms:{tDiffuse:{value:null},uStr:{value:0}},
 composer.addPass(speedBlur);
 composer.addPass(new OutputPass());
 // final grade, so the whole frame reads as one look: gentle contrast curve, warm highlights, cool shadows, soft vignette
-composer.addPass(new ShaderPass({uniforms:{tDiffuse:{value:null}},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader:'uniform sampler2D tDiffuse;varying vec2 vUv;void main(){vec3 c=texture2D(tDiffuse,vUv).rgb;float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,.94);c=mix(c,c*c*(3.-2.*c),.12);'+
-  'c+=vec3(.03,.012,-.025)*l+vec3(-.01,.004,.02)*(1.-l);vec2 q=vUv-.5;c*=1.-dot(q,q)*.42;gl_FragColor=vec4(clamp(c,0.,1.),1.);}'}));
+composer.addPass(new ShaderPass({uniforms:{tDiffuse:{value:null},uSat:{value:LOOK.sat},uCon:{value:LOOK.con},uWarm:{value:LOOK.warm},uVig:{value:LOOK.vig},uLift:{value:LOOK.lift}},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:'uniform sampler2D tDiffuse;uniform float uSat,uCon,uWarm,uVig,uLift;varying vec2 vUv;void main(){vec3 c=texture2D(tDiffuse,vUv).rgb;float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,uSat);c=mix(c,c*c*(3.-2.*c),uCon);c=uLift+c*(1.-uLift);'+
+  'c+=(vec3(.03,.012,-.025)*l+vec3(-.01,.004,.02)*(1.-l))*uWarm;vec2 q=vUv-.5;c*=1.-dot(q,q)*uVig;gl_FragColor=vec4(clamp(c,0.,1.),1.);}'}));
 let quality=store.get('quality')||'high';
 function setQuality(q){quality=q;store.set('quality',q);gtao.enabled=bloom.enabled=q==='high';renderer.setPixelRatio(Math.min(devicePixelRatio,q==='high'?1.5:1));resize()}
 function resize(){renderer.setSize(innerWidth,innerHeight);composer.setPixelRatio(renderer.getPixelRatio());composer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(state==='editor')drawEditor()}
@@ -303,10 +313,10 @@ function buildStage(tr){
   if(stage){scene.remove(stage);stage.traverse(o=>{o.geometry?.dispose();if(o.material&&o.material!==sharedMat)o.material.dispose?.()})}
   stage=new THREE.Group(); scene.add(stage); obstacles=new Map(); clearSkids();
   const {biome,n,px,py,pz,tx,tz,surf,heightAt}=tr, r=rngFrom(tr.code+'/look');
-  const horizon=new THREE.Color(biome.sky).lerp(GOLD,0.3);   // warm haze at the horizon; fog uses the same colour so they meet cleanly
-  scene.background=horizon.clone(); scene.fog=new THREE.Fog(horizon,120,560);
-  skyMat.uniforms.top.value.set(biome.top); skyMat.uniforms.bottom.value.copy(horizon); makeHills(biome,r,horizon);
-  hemi.groundColor.set(biome.low); updateEnvironment(); renderer.toneMappingExposure=biome.name==='Alpine'?0.98:1.18; snowOn=AIR[biome.name];   // snow is bright already: less exposure keeps its shading instead of clipping to white
+  const horizon=new THREE.Color(biome.sky).lerp(GOLD,LOOK.gold); if(LOOK.hz)horizon.lerp(new THREE.Color(LOOK.hz[0]),LOOK.hz[1]);   // warm haze at the horizon; fog uses the same colour so they meet cleanly
+  scene.background=horizon.clone(); scene.fog=new THREE.Fog(horizon,120*LOOK.fog,560*LOOK.fog);
+  skyMat.uniforms.top.value.set(biome.top); if(LOOK.top)skyMat.uniforms.top.value.lerp(new THREE.Color(LOOK.top[0]),LOOK.top[1]); skyMat.uniforms.glow.value.set(LOOK.sun); skyMat.uniforms.bottom.value.copy(horizon); makeHills(biome,r,horizon);
+  hemi.groundColor.set(biome.low); updateEnvironment(); renderer.toneMappingExposure=(biome.name==='Alpine'?0.98:1.18)*LOOK.exp; snowOn=AIR[biome.name];   // snow is bright already: less exposure keeps its shading instead of clipping to white
   const ground=new THREE.Color(biome.ground), lowC=new THREE.Color(biome.low), hiC=new THREE.Color(biome.hi), rockC=new THREE.Color(biome.rock), tmpCol=new THREE.Color(), dryC=hiC.clone().lerp(new THREE.Color(0xb9a46a),0.55);
 
   // road: one smooth strip with shared vertices; colours across give verges, worn edges, two darker wheel ruts and a lighter crown
