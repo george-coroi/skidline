@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Skidline – car colour schemes</title>
+<style>
+  body{margin:0;background:#16181c;color:#eee8dc;font:15px/1.4 system-ui,sans-serif}
+  header{padding:18px 22px 6px}
+  h1{margin:0 0 4px;font-size:20px}
+  p{margin:0;color:#a9a397}
+  #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px;padding:16px 22px 28px}
+  .cell{background:#202328;border-radius:10px;overflow:hidden}
+  .view{height:230px}
+  .label{display:flex;justify-content:space-between;align-items:center;padding:9px 12px}
+  .label b{font-weight:600}
+  .chips{display:flex;gap:5px}
+  .chips i{width:16px;height:16px;border-radius:4px;border:1px solid #0006}
+  .now{color:#e9a64a;font-size:12px}
+  canvas#c{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<header><h1>Car colour schemes</h1><p>The first one is how the car looks in the game now. The rest use brighter, non-metallic paint and neutral light. Tell me the name you like.</p></header>
+<div id="grid"></div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+// name, body paint, roof, trim (bumpers, sills), whether it is today's in-game look
+const SCHEMES = [
+  ['Now (in game)', '#ff7a1a', '#f2eee6', '#17181b', true],
+  ['Signal orange', '#ff6a14', '#f4f1ea', '#1b1c1f'],
+  ['Rally white', '#f3f1ec', '#c8202a', '#1b1c1f'],
+  ['Deep blue', '#1f5fd6', '#f4f1ea', '#1b1c1f'],
+  ['Forest green', '#1f6b45', '#efe6cf', '#1b1c1f'],
+  ['Sun yellow', '#ffc21a', '#1b1c1f', '#1b1c1f'],
+  ['Graphite', '#454b53', '#ff6a14', '#141518'],
+  ['Pure red', '#d8261d', '#f4f1ea', '#1b1c1f'],
+];
+
+const grid = document.getElementById('grid');
+const cells = SCHEMES.map(([name, body, roof, trim, now]) => {
+  const d = document.createElement('div'); d.className = 'cell';
+  d.innerHTML = `<div class="view"></div><div class="label"><span><b>${name}</b>${now ? ' <span class="now">current</span>' : ''}</span><span class="chips"><i style="background:${body}"></i><i style="background:${roof}"></i><i style="background:${trim}"></i></span></div>`;
+  grid.append(d); return d.querySelector('.view');
+});
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene();
+const env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+const sun = new THREE.DirectionalLight(0xfff1dc, 2.6); sun.position.set(5, 8, 4);
+const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x6b5a44, 0.9);
+scene.add(sun, hemi);
+const ground = new THREE.Mesh(new THREE.CircleGeometry(14, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x8a7458, roughness: 1 }));
+scene.add(ground);
+const camera = new THREE.PerspectiveCamera(26, 1, 0.1, 80);
+
+const car = new THREE.Group(); scene.add(car);
+// the game's materials, so "Now" matches what you see in a race
+const paintNow = new THREE.MeshPhysicalMaterial({ roughness: 0.32, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.06 });
+const paintNew = new THREE.MeshPhysicalMaterial({ roughness: 0.38, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.1 });
+const roof = new THREE.MeshPhysicalMaterial({ roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.08 });
+const trim = new THREE.MeshStandardMaterial({ roughness: 0.6 });
+const mats = {
+  Glass: new THREE.MeshPhysicalMaterial({ color: 0x0d1318, roughness: 0.04, metalness: 0.2, clearcoat: 1, transparent: true, opacity: 0.62 }),
+  Chrome: new THREE.MeshStandardMaterial({ color: 0xc4c8cc, metalness: 1, roughness: 0.22 }),
+  Lamp: new THREE.MeshBasicMaterial({ color: 0xfff4d6 }), Indicator: new THREE.MeshBasicMaterial({ color: 0xffb04a }),
+  Brake: new THREE.MeshStandardMaterial({ color: 0x5a0a08, emissive: 0x300000 }), Red: new THREE.MeshStandardMaterial({ color: 0xb01810, roughness: 0.6 }),
+};
+const byName = n => n === 'Paint' ? paintNow : n === 'White' ? roof : n === 'Black' ? trim : mats[n] ?? trim;
+const paints = [];
+new GLTFLoader().load('models/car.glb?v=' + Date.now(), g => {
+  g.scene.traverse(o => { if (o.isMesh) { const m = byName(o.material.name); if (o.material.name === 'Paint') paints.push(o); o.material = m; } });
+  car.add(g.scene);
+  // the wheels live in the game code: a plain stand-in here, in the same places
+  const tyre = new THREE.MeshStandardMaterial({ color: 0x1b1b1c, roughness: 0.9 }), rim = new THREE.MeshStandardMaterial({ color: 0xe9e5dc, metalness: 0.35, roughness: 0.32 });
+  for (const [x, z] of [[-0.84, 1.33], [0.84, 1.33], [-0.84, -1.33], [0.84, -1.33]]) {
+    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.2, 32).rotateZ(Math.PI / 2), tyre); w.position.set(x, 0.37, z); car.add(w);
+    const r = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.21, 24).rotateZ(Math.PI / 2), rim); r.position.set(x, 0.37, z); car.add(r);
+  }
+});
+
+function frame(t) {
+  const W = innerWidth, H = innerHeight;
+  if (canvas.width !== Math.floor(W * renderer.getPixelRatio())) renderer.setSize(W, H, false);
+  renderer.setScissorTest(false); renderer.setClearColor(0x000000, 0); renderer.clear();
+  renderer.setScissorTest(true);
+  car.rotation.y = t * 0.00035;
+  cells.forEach((el, i) => {
+    const r = el.getBoundingClientRect(); if (r.bottom < 0 || r.top > H) return;
+    const [, body, roofC, trimC, now] = SCHEMES[i];
+    const p = now ? paintNow : paintNew; p.color.set(body);
+    paints.forEach(o => o.material = p); roof.color.set(roofC); trim.color.set(trimC);
+    // today's look: game exposure, no studio reflections; the others: neutral exposure with soft reflections
+    renderer.toneMappingExposure = now ? 1.18 : 1.0; scene.environment = now ? null : env;
+    hemi.intensity = now ? 0.6 : 0.9;
+    camera.aspect = r.width / r.height; camera.position.set(5.6, 2.3, 5.6); camera.lookAt(0, 0.55, 0); camera.updateProjectionMatrix();
+    const y = H - r.bottom;
+    renderer.setViewport(r.left, y, r.width, r.height); renderer.setScissor(r.left, y, r.width, r.height);
+    renderer.setClearColor(0x202328, 1); renderer.clear(); renderer.render(scene, camera);
+  });
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
