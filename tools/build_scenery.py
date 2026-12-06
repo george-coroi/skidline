@@ -166,7 +166,7 @@ def skin_trunk(name, sk, tris, top):
         return (0.5 + 0.5 * min(1, max(0, p.z / top))) * (0.82 + 0.18 * ridge)
     lo_copy(finish(name, bark, bark_shade), 0.3)
 
-def blob_canopy(name, balls, tris, res=0.12, rough=1.0):
+def blob_canopy(name, balls, tris, res=0.12, rough=1.0, sprig=None):
     """balls: (x, y, z, radius, flatten) or (x, y, z, radius, (sx, sy, sz), Euler) in Blender axes. Fused as one metaball mass,
     roughened with layered noise"""
     mb = bpy.data.metaballs.new(name + 'MB'); mb.resolution = res; mb.threshold = 0.6
@@ -194,7 +194,46 @@ def blob_canopy(name, balls, tris, res=0.12, rough=1.0):
         if what == 'move': return v.normal * (f * 0.22 + g * 0.08 + h5 * 0.04) * rough * (1 if v.normal.z > -0.3 else 0.4)   # lumpy top, calmer underside
         up = 0.5 + 0.5 * v.normal.z; h = (p.z - lo) / max(1e-6, hi - lo)
         return (0.28 + 0.72 * up * (0.55 + 0.45 * h)) * (0.85 + 0.15 * g) * (0.9 + 0.1 * f)
-    o = finish(name, leaves, leaf_shade); lo_copy(o, 0.25); lo_copy(o, 0.07, 'Far'); return o
+    o = finish(name, leaves, leaf_shade); lo = lo_copy(o, 0.25); lo_copy(o, 0.07, 'Far')   # the far copy keeps the plain mass
+    if sprig:   # near trees get the full foliage, the middle distance about a third of it, a little larger
+        add_sprigs(o, *sprig); add_sprigs(lo, sprig[0], int(sprig[1] * 0.35), sprig[2] * 1.2, sprig[3] + 1)
+    return o
+
+import bisect, itertools
+def add_sprigs(o, kind, count, size, seed):
+    """cover a canopy with small foliage pieces so its outline breaks up like real leaves: 'leaf' = three folded leaves fanned out
+    from the surface; 'needle' = a flat, drooping spray with saw-toothed edges, like a fir twig. Each takes the canopy's shading
+    where it grows, a little lighter at the tip"""
+    rnd = random.Random(seed); bm = bmesh.new(); bm.from_mesh(o.data); ca = bm.verts.layers.float_color.get('Col')
+    faces = list(bm.faces); cum = list(itertools.accumulate(f.calc_area() for f in faces)); up = Vector((0, 0, 1))
+    def tri(a, b, c, nrm, ks):
+        vs = [bm.verts.new(p) for p in (a, b, c)]
+        if (b - a).cross(c - a).dot(nrm) < 0: vs[1], vs[2] = vs[2], vs[1]; ks = (ks[0], ks[2], ks[1])
+        for v, k in zip(vs, ks): v[ca] = (k, k, k * 0.97, 1)
+        bm.faces.new(vs)
+    made = 0
+    while made < count:
+        f = faces[min(len(faces) - 1, bisect.bisect_left(cum, rnd.random() * cum[-1]))]; n = f.normal.copy()
+        if n.z < (-0.3 if kind == 'needle' else -0.5) and rnd.random() < 0.8: continue   # few underneath
+        w = [rnd.random() for _ in f.verts]; sw = sum(w); p = sum((v.co * (x / sw) for v, x in zip(f.verts, w)), Vector())
+        k = sum(v[ca][0] for v in f.verts) / len(f.verts); made += 1
+        if kind == 'leaf':
+            t0 = n.orthogonal().normalized()
+            for i in range(3):
+                a = i / 3 * math.tau + rnd.random(); tang = t0 * math.cos(a) + n.cross(t0) * math.sin(a)
+                d = (n * 0.55 + tang * 0.85 - up * 0.15).normalized(); L = size * (0.7 + rnd.random() * 0.5); wv = d.cross(n).normalized()
+                b = p - n * 0.06; tip = b + d * L; mid = b + d * (L * 0.45) + n * (L * 0.08)
+                kk = k * (0.92 + rnd.random() * 0.16)
+                tri(b, mid + wv * (L * 0.28), tip, n, (kk * 0.85, kk, kk * 1.08)); tri(b, tip, mid - wv * (L * 0.28), n, (kk * 0.85, kk * 1.08, kk))
+        else:
+            h = Vector((n.x, n.y, 0)); h = h.normalized() if h.length > 0.15 else n.orthogonal().normalized()
+            d = (h - up * (0.25 + rnd.random() * 0.25)).normalized(); L = size * (0.75 + rnd.random() * 0.5); wv = d.cross(up).normalized()
+            nn = wv.cross(d) if wv.cross(d).z > 0 else d.cross(wv); kk = k * (0.92 + rnd.random() * 0.16)
+            b = p - d * (L * 0.15); C = [b + d * (L * t) - up * (L * 0.12 * t * t) for t in (0, 0.35, 0.7, 1.0)]
+            for j, (t, wd) in enumerate(((0.25, 0.32), (0.6, 0.26), (0.88, 0.15))):   # saw-toothed sides: each pair sits behind the next centre point
+                e = b + d * (L * t) - up * (L * 0.12 * t * t)
+                tri(C[j], e + wv * (L * wd), C[j + 1], nn, (kk * 0.85, kk, kk)); tri(C[j], C[j + 1], e - wv * (L * wd), nn, (kk * 0.85, kk, kk))
+    bm.to_mesh(o.data); bm.free(); o.data.update()
 
 def acacia_sculpt(name, seed):
     rnd = random.Random(seed); sk = Skeleton(rnd, 0.32); ends = []
@@ -211,7 +250,7 @@ def acacia_sculpt(name, seed):
     spots = [(e[0] + math.cos(a) * d, e[1] + math.sin(a) * d) for e in ends for a, d in [(rnd.random() * math.tau, rnd.random() * 1.0) for _ in range(4)]]
     spots += [(math.cos(a) * d, math.sin(a) * d) for a, d in [(rnd.random() * math.tau, rnd.random() ** 0.6 * 3.2) for _ in range(30)]]
     # flattened ellipsoids: a thin umbrella. Metaball size_z is relative to the radius, so ~0.4 flattens it
-    blob_canopy(name + 'Leaves', [(x, y, 4.85 - math.hypot(x, y) * 0.09 + rnd.random() * 0.2, 0.75 + rnd.random() * 0.3, 0.38 + rnd.random() * 0.1) for x, y in spots], 3000)
+    blob_canopy(name + 'Leaves', [(x, y, 4.85 - math.hypot(x, y) * 0.09 + rnd.random() * 0.2, 0.75 + rnd.random() * 0.3, 0.38 + rnd.random() * 0.1) for x, y in spots], 3000, sprig=('leaf', 950, 0.3, seed))
 acacia_sculpt('Acacia', 4)
 
 def broadleaf_sculpt(name, seed):
@@ -227,14 +266,14 @@ def broadleaf_sculpt(name, seed):
     for _ in range(34):   # smaller clumps over a dome shell, so the outline is lumpy rather than one smooth slab
         a = rnd.random() * math.tau; u = rnd.random() * 1.15 - 0.25; s = math.sqrt(max(0, 1 - u * u))
         balls.append((math.cos(a) * s * 2.4, math.sin(a) * s * 2.4, 5.0 + u * 1.5, 0.55 + rnd.random() * 0.3, 0.9))
-    blob_canopy(name + 'Leaves', balls, 3400, 0.1, 1.2)
+    blob_canopy(name + 'Leaves', balls, 3400, 0.1, 1.2, ('leaf', 750, 0.45, seed))
 
 def bush_sculpt(name, seed):
     rnd = random.Random(seed); balls = [(0, 0, 0.35, 0.8, 0.75)]
     for _ in range(9):
         a = rnd.random() * math.tau; d = 0.5 + rnd.random() * 0.6
         balls.append((math.cos(a) * d, math.sin(a) * d, 0.2 + rnd.random() * 0.35, 0.5 + rnd.random() * 0.25, 0.8))
-    blob_canopy(name, balls, 900, 0.09, 0.6)
+    blob_canopy(name, balls, 900, 0.09, 0.6, ('leaf', 160, 0.3, seed))
 broadleaf_sculpt('Broadleaf', 3)
 
 from mathutils import Euler
@@ -257,7 +296,7 @@ def conifer_sculpt(name, tiers, n, seed, trunk_h, trunk_r, tris, snow=False):
                 balls.append((math.cos(a + j * 0.3) * L * t, math.sin(a + j * 0.3) * L * t, base + h * (0.36 - 0.3 * t) + j, max(0.3, r * sz), (1.0, 0.8, 0.42), Euler((0, 0.3 + 0.35 * t, a))))
             b = a + math.pi / n   # a smaller upturned tuft between branches, so the outline isn't a regular star
             balls.append((math.cos(b) * r * 0.5, math.sin(b) * r * 0.5, base + h * 0.3, max(0.22, r * 0.28), 1.0))
-    leaves = blob_canopy(name + 'Leaves', balls, tris, 0.13, 0.45)
+    leaves = blob_canopy(name + 'Leaves', balls, tris, 0.13, 0.45, ('needle', 850, 0.8, seed))
     if snow:   # snow lies on the faces that look up: copy them, lifted a little
         me = leaves.data; bm = bmesh.new(); bm.from_mesh(me)
         bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.normal.z < 0.55], context='FACES')

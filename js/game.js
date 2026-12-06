@@ -555,7 +555,7 @@ function buildStage(tr){
   const groundAt=(x,z)=>{const v=gIdx(x,z);return new THREE.Color(tc[v*3],tc[v*3+1],tc[v*3+2])};   // grass and bushes take the ground's own colour
   kindA.forEach(t=>t.c=shade(biome.tree,0.08));
   // smooth, slightly irregular shapes with baked darkening toward the base read as premium rather than low poly
-  const leaf=amt=>windy(new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:0.85}),amt);
+  const leaf=amt=>windy(new THREE.MeshStandardMaterial({name:'leaf',color:0xffffff,vertexColors:true,roughness:0.85}),amt);
   const bark=c=>new THREE.MeshStandardMaterial({color:c,roughness:0.95});
   const trunk=(r0,r1,h)=>new THREE.CylinderGeometry(r0,r1,h,9).translate(0,h/2,0);
   const blobCrown=(r0,y,seed)=>organic(new THREE.IcosahedronGeometry(r0,3),0.12,seed).translate(0,y,0);
