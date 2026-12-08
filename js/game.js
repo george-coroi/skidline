@@ -243,12 +243,12 @@ function makeHills(biome,r,horizon){
   hillH.length=0;
 }
 const hillH=[];
-sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); sun.shadow.bias=-0.0002; sun.shadow.normalBias=0.06;   // normalBias stops striped "shadow acne"
-const SHADOW_HALF=90; Object.assign(sun.shadow.camera,{left:-SHADOW_HALF,right:SHADOW_HALF,top:SHADOW_HALF,bottom:-SHADOW_HALF,near:10,far:320});
+sun.castShadow=true; const SHADOW_RES=LITE?1024:2048; sun.shadow.mapSize.set(SHADOW_RES,SHADOW_RES); sun.shadow.bias=-0.0002; sun.shadow.normalBias=0.06;   // normalBias stops striped "shadow acne"
+const SHADOW_HALF=LITE?55:90; Object.assign(sun.shadow.camera,{left:-SHADOW_HALF,right:SHADOW_HALF,top:SHADOW_HALF,bottom:-SHADOW_HALF,near:10,far:320});   // LITE: a smaller box near the car at about the same sharpness, half the shadow drawing
 const sunDir=new THREE.Vector3(-70,52,62).normalize(), sunX=new THREE.Vector3().crossVectors(new THREE.Vector3(0,1,0),sunDir).normalize(), sunY=new THREE.Vector3().crossVectors(sunDir,sunX), sunC=new THREE.Vector3();
 function placeSun(x,y,z){
   // snap the shadow box to whole shadow pixels in the light's view, so shadow edges don't crawl as you drive
-  const texel=SHADOW_HALF*2/2048; sunC.set(x,y,z);
+  const texel=SHADOW_HALF*2/SHADOW_RES; sunC.set(x,y,z);
   const a=Math.round(sunC.dot(sunX)/texel)*texel, b=Math.round(sunC.dot(sunY)/texel)*texel, c=sunC.dot(sunDir);
   sunC.copy(sunX).multiplyScalar(a).addScaledVector(sunY,b).addScaledVector(sunDir,c);
   sun.target.position.copy(sunC); sun.position.copy(sunC).addScaledVector(sunDir,150);
@@ -1420,7 +1420,7 @@ function frame(now){
   brakeMat.emissiveIntensity=(car.brake>0&&car.vf>0.5)||car.hand?3:0.2;
   fronts.forEach(p=>p.rotation.y=car.steer*0.45); spins.forEach(s=>s.rotation.x+=car.vf*dt/0.37);
   updateDust(dt); updateSkids(dt); updateAudio();
-  placeSun(P.x+Math.sin(P.h)*45,P.y,P.z+Math.cos(P.h)*45);   // shadow box sits ahead of the car, where you look
+  placeSun(P.x+Math.sin(P.h)*(LITE?25:45),P.y,P.z+Math.cos(P.h)*(LITE?25:45));   // shadow box sits ahead of the car, where you look
   // camera: high angled view by default, C switches to a low chase view
   if(state==='menu'||(state==='done'&&race?.outro<=0)){
     // showroom: menu is a low shot from behind, so the START banner and the flags frame the car; results orbit closer to the side.
