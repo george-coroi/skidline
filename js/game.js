@@ -170,7 +170,10 @@ function minGap(p){
 
 // ---------- three.js setup ----------
 // LITE graphics (?gfx=lite, or Q): for school laptops. The LOW look (shadows, smooth edges, full resolution) with about the scenery budget of v69, which ran well on them
-let quality=new URLSearchParams(location.search).get('gfx')||store.get('quality')||'high'; const LITE=quality==='lite';
+// first visit: built-in laptop graphics (Intel, AMD "Radeon Graphics"/Vega, software) or a 4-thread processor start on LITE; a saved choice always wins
+const firstQuality=()=>{try{const g=document.createElement('canvas').getContext('webgl'),e=g?.getExtension('WEBGL_debug_renderer_info'),r=e?g.getParameter(e.UNMASKED_RENDERER_WEBGL):'';g?.getExtension('WEBGL_lose_context')?.loseContext();
+  return (/Intel(?!.*Arc)|Radeon(\(TM\))? Graphics|Vega|SwiftShader|llvmpipe|Basic Render/i.test(r)||(navigator.hardwareConcurrency||8)<=4)?'lite':'high'}catch{return 'high'}};
+let quality=new URLSearchParams(location.search).get('gfx')||store.get('quality')||firstQuality(); const LITE=quality==='lite';
 const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
 renderer.setPixelRatio(LITE?1:Math.min(devicePixelRatio,1.5)); renderer.setSize(innerWidth,innerHeight);   // 2x pixel ratio was the biggest GPU cost
 renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
