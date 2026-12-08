@@ -1149,14 +1149,14 @@ function updateAudio(){
 }
 
 // ---------- input ----------
-const keys={}; let camMode=0, prevPadReset=false;
+const keys={}; let camMode=+store.get('cam')||0, prevPadReset=false; $('#fps').hidden=store.get('fps')!=='1';
 addEventListener('keydown',e=>{
   if(e.target.tagName==='INPUT')return;
   keys[e.code]=true;
   if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();
   if(e.code==='KeyR'&&state==='race')resetCar();
-  if(e.code==='KeyC')camMode^=1;
-  if(e.code==='KeyF')$('#fps').hidden^=1;
+  if(e.code==='KeyC'){camMode^=1;store.set('cam',camMode)}
+  if(e.code==='KeyF'){$('#fps').hidden^=1;store.set('fps',$('#fps').hidden?'0':'1')}
   if(e.code==='KeyQ'){setQuality({high:'low',low:'lite',lite:'high'}[quality]);say('Graphics '+quality.toUpperCase(),1.5)}
   if(e.code==='KeyM'){muted=!muted;store.set('muted',muted?'1':'0')}
   if(e.code==='Escape'&&state!=='menu'&&state!=='editor')(track?.custom&&fromEditor?openEditor:showMenu)();
@@ -1259,7 +1259,7 @@ function showResults(){
   $('#editThis').hidden=!track.custom;
 }
 function showMenu(){
-  state='menu'; for(const id of['#done','#hud','#intro','#finishFlash'])$(id).classList.remove('on'); $('#editor').classList.remove('on'); $('#menu').classList.add('on');
+  state='menu'; for(const id of['#settings','#done','#hud','#intro','#finishFlash'])$(id).classList.remove('on'); $('#editor').classList.remove('on'); $('#menu').classList.add('on');
   const b=+store.get('best-'+hashStr(dailyCode())); $('#dailyBest').textContent=b?'best '+fmt(b):new Date().toISOString().slice(0,10);
   if(track){$('#stageInfo').textContent=(track.code===dailyCode()?"Today's stage":track.custom?'Custom track':'Stage '+track.code)+' · '+track.biome.name+' · '+stageInfo(track);drawTrackMap(track,$('#menuMap'))}
   history.replaceState(null,'',location.pathname);
@@ -1272,6 +1272,13 @@ $('#go').onclick=()=>startStage($('#code').value);
 $('#code').onkeydown=e=>{if(e.key==='Enter')startStage($('#code').value)};
 $('#retry').onclick=()=>startStage(race.code,fromEditor);
 $('#toMenu').onclick=showMenu;
+// settings screen: each row is a row of buttons; the lit one is the current value, and every choice is saved
+const SET={quality:{get:()=>quality,set:v=>setQuality(v)}, cam:{get:()=>String(camMode),set:v=>{camMode=+v;store.set('cam',v)}},
+  sound:{get:()=>muted?'0':'1',set:v=>{muted=v==='0';store.set('muted',muted?'1':'0')}}, fps:{get:()=>$('#fps').hidden?'0':'1',set:v=>{$('#fps').hidden=v==='0';store.set('fps',v)}}};
+const drawSettings=()=>{for(const g of document.querySelectorAll('.seg'))for(const b of g.children)b.classList.toggle('on',b.dataset.v===SET[g.dataset.set].get())};
+for(const g of document.querySelectorAll('.seg'))g.onclick=e=>{const v=e.target.dataset?.v;if(v!=null){SET[g.dataset.set].set(v);drawSettings()}};
+$('#openSettings').onclick=()=>{$('#menu').classList.remove('on');$('#settings').classList.add('on');drawSettings()};
+$('#setBack').onclick=showMenu;
 $('#editThis').onclick=()=>{ed.pts=track.custom.p.map(q=>[...q]);ed.biome=track.custom.b;saveDraft();openEditor(true)};
 $('#share').onclick=()=>copy('I did '+fmt(race.t+race.pen)+' on '+(track.custom?'my Skidline track':'Skidline stage '+race.code)+'. Beat it: '+linkFor(race.code),$('#share'),'Copied. Send it to a friend');
 COLOURS.forEach((c,i)=>{const s=document.createElement('button');s.className='sw';s.style.background=c;s.setAttribute('aria-label','Car colour '+(i+1));

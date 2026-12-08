@@ -27,6 +27,7 @@
   <button class="btn main" id="daily">Daily stage <small id="dailyBest"></small></button>
   <button class="btn" id="random">Random stage</button>
   <button class="btn" id="openEditor">Track editor <small>draw your own</small></button>
+  <button class="btn" id="openSettings">Settings <small>graphics, sound</small></button>
   <div class="row"><input id="code" maxlength="6000" placeholder="Stage code" aria-label="Stage code"><button class="btn" id="go">Drive</button></div>
   <div class="swatches" id="swatches">Car</div>
   <div class="keys"><kbd>WASD</kbd><span>Drive (or arrows)</span><kbd>Space</kbd><span>Handbrake</span><kbd>R</kbd><span>Back on road, +5 s</span><kbd>C</kbd><span>Camera</span>
@@ -34,6 +35,15 @@
   <p class="note">Controllers work too. Trees and rocks are solid.</p>
 </div></div>
 
+<div class="screen" id="settings"><div class="card">
+  <h2>Settings</h2>
+  <div class="opt"><span>Graphics</span><div class="seg" data-set="quality"><button data-v="high">High</button><button data-v="low">Low</button><button data-v="lite">Lite</button></div></div>
+  <p class="note">Lite is for school laptops and older computers. Switching to or from Lite reloads the game.</p>
+  <div class="opt"><span>Camera</span><div class="seg" data-set="cam"><button data-v="0">Chase</button><button data-v="1">Close</button></div></div>
+  <div class="opt"><span>Sound</span><div class="seg" data-set="sound"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
+  <div class="opt"><span>FPS counter</span><div class="seg" data-set="fps"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+  <button class="btn" id="setBack">Back</button>
+</div></div>
 <div class="screen" id="done"><div class="card">
   <div class="result"><div class="medal" id="medal" aria-hidden="true"><b id="medalPos"></b></div><div><h2 id="doneTitle">Stage complete</h2><p class="sub" id="doneCode"></p></div></div>
   <div class="big" id="doneTime"></div>
