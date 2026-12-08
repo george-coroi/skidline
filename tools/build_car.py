@@ -138,7 +138,7 @@ for v in ib.verts: v.co.x *= 0.975; v.co.z = 0.84 + (v.co.z - 0.84) * 0.975
 inner = new_obj('Headlining', ib, ['Black']); inner.modifiers.new('Sub', 'SUBSURF').levels = 2
 
 body = new_obj('Body', bm, ['Paint', 'Black', 'Glass', 'White'])
-sub = body.modifiers.new('Sub', 'SUBSURF'); sub.levels = sub.render_levels = 3; sub.boundary_smooth = 'ALL'
+sub = body.modifiers.new('Sub', 'SUBSURF'); sub.levels = sub.render_levels = 2; sub.boundary_smooth = 'ALL'
 for zc in (1.33, -1.33):   # wheel openings: the cylinders' faces become the black arch liners
     bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=0.41, depth=2.4, location=G(0, 0.37, zc), rotation=(0, math.pi / 2, 0))
     cut = bpy.context.active_object; cut.name = 'ArchCut'
