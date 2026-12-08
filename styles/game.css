@@ -70,6 +70,11 @@ h2{font-size:30px;font-weight:800;font-stretch:var(--wide);letter-spacing:-.02em
 .keys{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:9px 12px;align-items:center;margin-top:28px;padding-top:20px;border-top:1px solid var(--line);font-size:13px;color:var(--dim)}
 kbd{justify-self:start;font:inherit;font-size:11px;font-weight:700;font-stretch:var(--narrow);letter-spacing:.08em;color:var(--ink);border:1px solid #f2eee633;border-bottom-width:2px;border-radius:3px;padding:2px 6px;white-space:nowrap}
 .note{margin-top:14px;font-size:12px;color:var(--dim);line-height:1.5}
+.loadnote{display:none;margin:4px 0 12px;font-size:11px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--accent)}
+.loading .loadnote{display:block;animation:pulse 1.2s ease-in-out infinite alternate}
+.loading #menu .btn,.loading #menu input,.loading #menu .swatches{opacity:.35;pointer-events:none}   /* nothing works until the game has loaded */
+@keyframes pulse{to{opacity:.4}}
+@media (prefers-reduced-motion:reduce){.loading .loadnote{animation:none}}
 .big{font-size:60px;font-weight:900;font-stretch:var(--wide);letter-spacing:-.03em;margin:18px 0 10px}
 /* results: medal disc, medal-coloured title, the time, then a medal ladder and splits as ruled lists */
 #done{--medal:var(--ink)}

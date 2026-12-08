@@ -11,7 +11,7 @@
 <link rel="stylesheet" id="css" href="styles/game.css">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 </head>
-<body>
+<body class="loading">
 <div class="hud" id="hud">
   <div id="bar"><div id="fill"></div></div>
   <div id="time">0:00.00</div><div id="msg"></div><div id="count"></div><div id="target"></div>
@@ -22,6 +22,7 @@
 <div class="screen on" id="menu"><div class="card">
   <h1>Skidline</h1>
   <p class="sub">Original rally stages built from a code. Same code, same stage, so send it to a friend and race the clock.</p>
+  <p class="loadnote" role="status">Loading the stage…</p>
   <div class="stage"><div id="stageInfo"></div><canvas id="menuMap" width="240" height="240" aria-hidden="true"></canvas></div>
   <div id="challenge"></div>
   <button class="btn main" id="daily">Daily stage <small id="dailyBest"></small></button>

@@ -1382,7 +1382,7 @@ if(first){
   $('#challenge').append(b); $('#daily').classList.remove('main');
 }
 setQuality(quality);
-track=first||makeTrack(dailyCode()); buildStage(track); placeCar(track.start); showMenu();
+track=first||makeTrack(dailyCode()); buildStage(track); placeCar(track.start); showMenu(); document.body.classList.remove('loading');
 if(first)history.replaceState(null,'','?stage='+encodeURIComponent(first.code));
 
 // ---------- main loop ----------
