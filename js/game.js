@@ -1471,7 +1471,7 @@ function frame(now){
     if(msgTimer>0){msgTimer-=dt;if(msgTimer<=0)$('#msg').textContent=''}
   }
   sky.position.copy(camera.position); if(hills)hills.position.set(camera.position.x,P.y-8,camera.position.z);
-  composer.render();
+  if(LITE)renderer.render(scene,camera); else composer.render();   // LITE draws straight to the screen: no full-screen effect passes
 }
 renderer.setAnimationLoop(frame);
 window.__skid={get track(){return track},ensureAudio,get audio(){return audio},get scene(){return scene},placeCar,setQuality,car,cam:camera,makeTrack,keys,get race(){return race},get state(){return state},startStage,encodeCustom,ed,openEditor,drawEditor};   // handle for automated tests
