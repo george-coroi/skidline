@@ -9,6 +9,8 @@ button,input{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .hud{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .4s;text-shadow:0 0 2px #000d,0 1px 6px #0009}   /* two layers so white text still reads on snow */
 .hud.on{opacity:1}
+#busy{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);padding:14px 22px;background:var(--panel);border:1px solid var(--line);font-size:12px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--accent);display:none;z-index:5}
+.busy #busy{display:block}.busy{cursor:progress}
 #intro,#finishFlash{position:fixed;left:0;right:0;pointer-events:none;text-align:center;opacity:0;transform:translateY(14px);transition:opacity .7s var(--ease),transform .7s var(--ease);text-shadow:0 2px 14px #0009}
 #intro{bottom:14%}
 #intro b{display:block;font-size:clamp(40px,7vw,76px);font-weight:900;font-stretch:var(--wide);letter-spacing:-.02em;line-height:1}

@@ -1235,7 +1235,10 @@ function drawMap(){
 function resetCar(){placeCar(car.idx);race.pen+=5;say('+5s back on the road')}
 function startStage(code,editor=false){
   code=clean(code); if(!code)return false;
-  if(!track||track.code!==code){const t=makeTrack(code);if(!t){alert(code.startsWith('E.')?'That track code is broken or the track is too short.':'Bad stage code.');return false}track=t;buildStage(track)}
+  if(document.body.classList.contains('busy'))return true;   // already building one
+  if(!track||track.code!==code){const t=makeTrack(code);if(!t){alert(code.startsWith('E.')?'That track code is broken or the track is too short.':'Bad stage code.');return false}
+    // building takes a moment (seconds on a slow laptop): show the notice first, build on the next frames, then start
+    document.body.classList.add('busy');requestAnimationFrame(()=>requestAnimationFrame(()=>{track=t;buildStage(track);document.body.classList.remove('busy');startStage(code,editor)}));return true}
   fromEditor=editor; placeCar(track.start);
   race={code,t:0,pen:0,next:0,splits:[],count:3.2,intro:INTRO,outro:0};
   state='count'; ensureAudio(); mud=0; trauma=0;
