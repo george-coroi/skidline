@@ -271,6 +271,7 @@ composer.addPass(new OutputPass());
 composer.addPass(new ShaderPass({uniforms:{tDiffuse:{value:null},uSat:{value:LOOK.sat},uCon:{value:LOOK.con},uWarm:{value:LOOK.warm},uVig:{value:LOOK.vig},uLift:{value:LOOK.lift}},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader:'uniform sampler2D tDiffuse;uniform float uSat,uCon,uWarm,uVig,uLift;varying vec2 vUv;void main(){vec3 c=texture2D(tDiffuse,vUv).rgb;float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,uSat);c=mix(c,c*c*(3.-2.*c),uCon);c=uLift+c*(1.-uLift);'+
   'c+=(vec3(.03,.012,-.025)*l+vec3(-.01,.004,.02)*(1.-l))*uWarm;vec2 q=vUv-.5;c*=1.-dot(q,q)*uVig;gl_FragColor=vec4(clamp(c,0.,1.),1.);}'}));
+if(LITE)composer.setSize(1,1);   // LITE/MINIMUM never use the effects: keep their buffers tiny (built-in graphics take this memory from the computer's RAM)
 function setQuality(q){store.set('quality',q);if(q!==quality&&(LITE||q==='lite'||q==='minimum')){const u=new URL(location);u.searchParams.delete('gfx');location.href=u;return}   // LITE changes how the stage is built, so reload
   quality=q;gtao.enabled=bloom.enabled=q==='high';renderer.setPixelRatio(ULTRA?0.7:Math.min(devicePixelRatio,q==='high'?1.5:1));resize()}
 // ULTRA: swap the physically based materials for simple Lambert ones (same colours, textures and wind sway); the Color objects are shared so colour changes still apply
@@ -279,7 +280,7 @@ function liteMats(){scene.traverse(o=>{if(!o.material)return;const sw=m=>{if(!m.
   for(const k of['name','color','map','vertexColors','side','transparent','opacity','emissive','emissiveMap','emissiveIntensity','alphaTest','depthWrite','fog','flatShading','polygonOffset','polygonOffsetFactor','polygonOffsetUnits','onBeforeCompile'])l[k]=m[k];liteMat.set(m,l)}return l};
   o.material=Array.isArray(o.material)?o.material.map(sw):sw(o.material)})}
 if(ULTRA){hemi.intensity+=0.7;scene.add(hemi,new THREE.AmbientLight(0xffffff,0.6))}   // Lambert can't use the sky reflections, so it needs this fill light
-function resize(){renderer.setSize(innerWidth,innerHeight);composer.setPixelRatio(renderer.getPixelRatio());composer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(state==='editor')drawEditor()}
+function resize(){renderer.setSize(innerWidth,innerHeight);if(!LITE){composer.setPixelRatio(renderer.getPixelRatio());composer.setSize(innerWidth,innerHeight)}camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(state==='editor')drawEditor()}
 addEventListener('resize',resize);
 const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:0.8});
 const vmat=(c,vc,two)=>new THREE.MeshStandardMaterial({color:c,vertexColors:vc,roughness:0.8,side:two?THREE.DoubleSide:THREE.FrontSide});   // for Blender props that carry baked shading
