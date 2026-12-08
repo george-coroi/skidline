@@ -1265,7 +1265,9 @@ function showResults(){
   $('#done').classList.add('on'); $('#share').textContent='Copy challenge link';
   $('#editThis').hidden=!track.custom;
 }
+let autoDropped2=false;   // set when LOW is still too slow (see the FPS check)
 function showMenu(){
+  if(autoDropped2&&!LITE){setQuality('lite');return}   // LOW was still too slow in the last race: reload in LITE now, between races
   state='menu'; for(const id of['#settings','#done','#hud','#intro','#finishFlash'])$(id).classList.remove('on'); $('#editor').classList.remove('on'); $('#menu').classList.add('on');
   const b=+store.get('best-'+hashStr(dailyCode())); $('#dailyBest').textContent=b?'best '+fmt(b):new Date().toISOString().slice(0,10);
   if(track){$('#stageInfo').textContent=(track.code===dailyCode()?"Today's stage":track.custom?'Custom track':'Stage '+track.code)+' · '+track.biome.name+' · '+stageInfo(track);drawTrackMap(track,$('#menuMap'))}
@@ -1376,19 +1378,19 @@ track=first||makeTrack(dailyCode()); buildStage(track); placeCar(track.start); s
 if(first)history.replaceState(null,'','?stage='+encodeURIComponent(first.code));
 
 // ---------- main loop ----------
-let last=performance.now(), acc=0, camH=car.h, orbit=0, fpsN=0, fpsT=0, slow=0, autoDropped=false, autoDropped2=false;
+let last=performance.now(), acc=0, camH=car.h, orbit=0, fpsN=0, fpsT=0, slow=0, autoDropped=false;
 const prev={x:car.x,y:car.y,z:car.z,h:car.h,pitch:car.pitch};
 const camPos=new THREE.Vector3(), look=new THREE.Vector3();
 camera.position.set(car.x,car.y+20,car.z-20);
 function frame(now){
   // time comes from one clock: the frame timestamp can run on a different clock from performance.now (backwards, in some tabs)
-  const t=performance.now(), dt=clamp((t-last)/1000,0,0.05); last=t;
+  const t=performance.now(), raw=(t-last)/1000, dt=clamp(raw,0,0.05); last=t;
   if(state==='editor')return;
-  fpsN++; fpsT+=dt;
+  fpsN++; fpsT+=clamp(raw,0,1);   // real time, so the counter can show below 20 FPS
   if(fpsT>=0.5){const fps=fpsN/fpsT;$('#fps').textContent=Math.round(fps)+' FPS · '+quality.toUpperCase();fpsN=fpsT=0;
     // if the computer can't keep up while racing, drop to low quality once rather than stutter
     slow=state==='race'&&fps<40?slow+1:0; if(slow>=6&&quality==='high'&&!autoDropped){autoDropped=true;setQuality('low');say('Graphics set to LOW for smoothness · Q to change',3)}
-    else if(slow>=10&&quality==='low'&&fps<30&&!autoDropped2){autoDropped2=true;say('Still slow? Press Q for LITE graphics',4)}}
+    else if(slow>=10&&quality==='low'&&fps<30&&!autoDropped2){autoDropped2=true;say('Still slow: LITE graphics from the next menu',4)}}
   const inp=readInput(), H=1/120;
   windU.value=now/1000; animateCrowd(now/1000); animateBirds(now/1000); animateSnow(now/1000); speedBlur.uniforms.uStr.value=state==='race'?clamp((Math.hypot(car.vx,car.vz)-14)/30,0,1)*0.022:0;
   if(state==='race'||state==='done'){
