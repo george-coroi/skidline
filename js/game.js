@@ -563,7 +563,7 @@ function buildStage(tr){
   const blobCrown=(r0,y,seed)=>organic(new THREE.IcosahedronGeometry(r0,3),0.12,seed).translate(0,y,0);
   const B=n=>sceneryGeo(n+'Leaves','soft'), T=n=>sceneryGeo(n+'Trunk');
   // trees more than 40 m from the road use the lighter Lo models from Blender: they're small on screen, and it frees the budget for detail up close
-  const isFar=t=>LITE||ds[gIdx(t.x,t.z)]>40, lod=(near,far,farthest,m,list,cast)=>{instanced(near,m,list.filter(t=>!isFar(t)),cast);instanced(far??near,m,list.filter(t=>isFar(t)&&!t.far),cast);if(farthest!==false)instanced(farthest??far??near,m,list.filter(t=>t.far),false)};
+  const isFar=t=>LITE||quality==='low'||ds[gIdx(t.x,t.z)]>40, lod=(near,far,farthest,m,list,cast)=>{instanced(near,m,list.filter(t=>!isFar(t)),cast);instanced(far??near,m,list.filter(t=>isFar(t)&&!t.far),cast);if(farthest!==false)instanced(farthest??far??near,m,list.filter(t=>t.far),false)};
   // far pines and spruces skip the trunk: their branches reach the ground
   const TL=(n,bare)=>[T(n),sceneryGeo(n+'TrunkLo'),bare?false:null], BL=n=>[B(n),sceneryGeo(n+'LeavesLo','soft'),sceneryGeo(n+'LeavesFar','soft')];
   if(biome.blob){
