@@ -27,7 +27,7 @@ const BIOMES = [
   {name:'Canyon', sky:0xf3d2a8, top:0x7aa6cf, ground:0xc98d52, low:0xa9693b, hi:0xe2b16f, rock:0x9a5535, tuft:0xb5a55a, hills:0xd49a72, tree:0x6f7d3e, blob:true, surfs:['gravel','gravel','tarmac']},
 ];
 const COLOURS = ['#ff7a1a','#2f7de1','#e23b3b','#f2c230','#f4efe6'];
-const MEDALS = [['GOLD',24],['SILVER',20],['BRONZE',16]];   // average speed in m/s needed
+const MEDALS = [['GOLD',30],['SILVER',27],['BRONZE',24]];   // average speed in m/s needed, only if the racing-line driver finds no clean lap (see planLine)
 
 // ---------- seeded randomness ----------
 function hashStr(s){let h=1779033703^s.length;for(let i=0;i<s.length;i++){h=Math.imul(h^s.charCodeAt(i),3432918353);h=h<<13|h>>>19}return h>>>0}
@@ -444,6 +444,7 @@ function buildStage(tr){
   const road=new THREE.Mesh(roadGeo,new THREE.MeshStandardMaterial({vertexColors:true,map:gravelTex,roughness:0.88})); road.receiveShadow=true; stage.add(road);
   // painted lines on tarmac: solid edge lines and a dashed centre line, laid just above the road surface (height from the same cross-section)
   const liftAt=o=>{o=Math.abs(o);for(let a=6;a<A-1;a++)if(o<=across[a+1])return lift[a]+(lift[a+1]-lift[a])*(o-across[a])/(across[a+1]-across[a]);return lift[A-1]};
+  tr.liftAt=liftAt; const lineO=tr.lineO=lineOffsets(tr,i=>lim[0][i+EX],i=>lim[1][i+EX]);
   const lp=[],li=[];
   for(const [o0,dash] of [[-(W-0.6),false],[W-0.6,false],[0,true]]){let prev=-1;
     for(let j=EX;j<=EX+n;j++){
@@ -453,12 +454,13 @@ function buildStage(tr){
       if(prev>=0)li.push(prev,v,prev+1,prev+1,v,v+1); prev=v}}
   if(li.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(lp,3));g.setIndex(li);g.computeVertexNormals();
     const lines=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0xd9d5c8,roughness:0.75,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));lines.receiveShadow=true;stage.add(lines)}
-  // worn wheel tracks on gravel and snow: two darker bands that fade out at their edges and come and go along the road
+  // worn wheel tracks on gravel and snow: two darker bands that fade out at their edges and come and go along the road.
+  // They follow the racing line, as real ones do: every car before you took it
   const rkP=[],rkC=[],rkI=[], tcol={gravel:new THREE.Color(0x2e2418),snow:new THREE.Color(0x6f7d94)};
   for(const o0 of[-0.95,0.95]){let prev=-1;
     for(let j=EX;j<=EX+n;j++){const s=surf[j-EX];if(!tcol[s]){prev=-1;continue}
       const k=0.3*(0.7+0.3*Math.sin(j*0.05+o0*3)), drift=0.25*Math.sin(j*0.013+o0), v=rkP.length/3;
-      for(const [d,al] of[[-0.32,0],[0,k],[0.32,0]]){const o=o0+drift+d;rkP.push(ex[j]+etz[j]*o,ey[j]+liftAt(o)+0.012,ez[j]-etx[j]*o);rkC.push(tcol[s].r,tcol[s].g,tcol[s].b,al)}
+      for(const [d,al] of[[-0.32,0],[0,k],[0.32,0]]){let o=o0+drift+d+lineO[j-EX];o=Math.sign(o)*Math.min(Math.abs(o),lim[o>0?1:0][j]-0.3);rkP.push(ex[j]+etz[j]*o,ey[j]+liftAt(o)+0.012,ez[j]-etx[j]*o);rkC.push(tcol[s].r,tcol[s].g,tcol[s].b,al)}
       if(prev>=0)for(const q of[0,1])rkI.push(prev+q,v+q,prev+q+1,prev+q+1,v+q,v+q+1); prev=v}}
   if(rkI.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(rkP,3));g.setAttribute('color',new THREE.Float32BufferAttribute(rkC,4));g.setIndex(rkI);g.computeVertexNormals();
     const ruts=new THREE.Mesh(g,new THREE.MeshStandardMaterial({vertexColors:true,transparent:true,depthWrite:false,roughness:0.95,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));ruts.receiveShadow=true;stage.add(ruts)}
@@ -1028,6 +1030,68 @@ function collide(){
   }
 }
 
+// ---------- racing line ----------
+// The line is the smoothest path that stays on the road: wide before a bend, clipping the inside, wide again on the way out, so the car
+// keeps the most speed. A chain of points across the road is relaxed towards least bending, coarse to fine. right(i)/left(i): how far
+// the drawn road reaches each side (pulled in on the inside of tight bends). Same stage, same line.
+function lineOffsets(tr,right,left){
+  const {n,px,pz,tx,tz,loop}=tr, N=n+1, B=W-1.1, I=i=>loop?(i%n+n)%n:clamp(i,0,n), o=new Float32Array(N), lo=new Float32Array(N), hi=new Float32Array(N);
+  for(let i=0;i<N;i++){lo[i]=-Math.max(0,Math.min(B,right(i)-1));hi[i]=Math.max(0,Math.min(B,left(i)-1))}   // the car's centre stays a car's width in from the edge
+  for(const [s,it] of[[16,30],[8,30],[4,40],[2,60],[1,120]])for(let r=0;r<it;r++)for(let i=loop?0:5;i<(loop?n:n-4);i++){
+    const a=I(i-s),b=I(i+s),c=I(i-2*s),d=I(i+2*s);
+    const X=(4*(px[a]+tz[a]*o[a]+px[b]+tz[b]*o[b])-px[c]-tz[c]*o[c]-px[d]-tz[d]*o[d])/6, Z=(4*(pz[a]-tx[a]*o[a]+pz[b]-tx[b]*o[b])-pz[c]+tx[c]*o[c]-pz[d]+tx[d]*o[d])/6;
+    o[i]=clamp((X-px[i])*tz[i]-(Z-pz[i])*tx[i],lo[i],hi[i])}   // where this point bends least given its neighbours, slid across the road
+  if(loop)o[n]=o[0];
+  return o;
+}
+// The speed: a computer driver laps the stage with the game's own physics (the same step, 120 times a second), steering at a point on the
+// line ahead and braking for the bends it sees coming. How hard it dares to corner is tuned lap by lap: the fastest lap that never leaves
+// the road wins. That lap sets the medal times, and what the driver did there colours the line: green flat out, amber lift, red brake.
+let lineMesh=null, showLine=store.get('line')!=='0';
+function planLine(tr){
+  const {n,px,pz,tx,tz,py,surf}=tr, N=n+1, o=tr.lineO, I=i=>tr.loop?(i%n+n)%n:clamp(i,0,n), H=1/120;
+  const x=new Float32Array(N), z=new Float32Array(N), ds=new Float32Array(N), k=new Float32Array(N);
+  for(let i=0;i<N;i++){x[i]=px[i]+tz[i]*o[i]; z[i]=pz[i]-tx[i]*o[i]}
+  for(let i=0;i<N;i++){const a=I(i-3),b=I(i+3), ax=x[i]-x[a],az=z[i]-z[a],bx=x[b]-x[i],bz=z[b]-z[i];   // bend of the line: the circle through three points
+    k[i]=2*Math.abs(ax*bz-az*bx)/Math.max(Math.hypot(ax,az)*Math.hypot(bx,bz)*Math.hypot(x[b]-x[a],z[b]-z[a]),1e-6); ds[i]=Math.hypot(x[I(i+1)]-x[i],z[I(i+1)]-z[i])}
+  // planned speed: what each bend allows for a cornering grip A (scaled by the surface), then braking in time for the bends ahead
+  const plan=A=>{const v=new Float32Array(N);
+    for(let i=0;i<N;i++)v[i]=Math.min(60,Math.sqrt(A*(7*SURF[surf[i]].grip+1.6)/5.1/Math.max(k[i],1e-4)));
+    for(let i=n-1;i>=0;i--)v[i]=Math.min(v[i],Math.sqrt(v[i+1]**2+2*24*(0.4+0.6*SURF[surf[i]].grip)*ds[i]));
+    return v};
+  const drive=v=>{const sp=Math.hypot(car.vx,car.vz), f=Math.abs(car.vf), j=I(car.idx+Math.round(clamp(10+sp*0.7,10,40)/STEP));   // looking far enough ahead keeps it from weaving
+    const dx=x[j]-car.x, dz=z[j]-car.z, a=Math.atan2(dx,dz)-(sp>3?Math.atan2(car.vx,car.vz):car.h);   // aim the direction of travel, not the nose
+    const w=2*sp*Math.sin(a)/Math.max(Math.hypot(dx,dz),1), most=(2.7+1.2*clamp(1-f/20,0,1))*Math.min(1,f/4)/(1+f*0.02), e=v[I(car.idx+1)]-car.vf;   // turn rate wanted, and the most the steering gives (as in step)
+    return {steer:clamp(w/Math.max(most,0.05),-1,1),throttle:e>0?1:clamp(1+e/2,0,1),brake:e<-2?clamp(-e/2-1,0,1):0,hand:false}};
+  const lap=(v,rec)=>{placeCar(tr.start); let t=0; const most=20+(tr.finish-tr.start)*STEP/5;
+    while(car.idx<tr.finish){const inp=drive(v); step(H,inp); t+=H;
+      if(car.surf==='off'||t>most)return Infinity;   // left the road (or got stuck): not a lap that counts
+      if(rec){const i=car.idx; rec.thr[i]=Math.min(rec.thr[i],inp.throttle); rec.brk[i]=Math.max(rec.brk[i],inp.brake)}}
+    return t};
+  // the trees are left out: they change with the graphics setting, and the medal times must not
+  const keep={...car}, was=state, obs=obstacles; state='plan'; obstacles=new Map(); let best={t:Infinity,A:12};
+  const rec={thr:new Float32Array(N).fill(1),brk:new Float32Array(N)};
+  try{
+    const run=A=>{const v=plan(A),t=lap(v);if(t<best.t)best={t,A,v}};
+    for(const A of[8,11,15,20,26,34,44,58,75])run(A);
+    for(let q=0.12;q>0.02;q/=2){const A=best.A;run(A*(1-q));run(A*(1+q))}   // home in on the best
+    if(best.v)lap(best.v,rec);
+  }finally{Object.assign(car,keep);state=was;obstacles=obs}
+  if(best.t<Infinity){const r=f=>Math.ceil(best.t*f*10)/10; tr.medals=[['GOLD',r(1.1)],['SILVER',r(1.22)],['BRONZE',r(1.38)]]}
+  tr.line={x,z,t:best.t,A:best.A};
+  // the line on the road: a soft-edged ribbon just above the surface, coloured by what the driver did there
+  const G=new THREE.Color(0x4fd18b), Y=new THREE.Color(0xf2c230), R=new THREE.Color(0xff5a4a), c=new THREE.Color(), lift=tr.liftAt??(()=>0.08);
+  const u=new Float32Array(N); for(let i=0;i<N;i++){let s=0;for(let d=-3;d<=3;d++){const j=I(i+d);s+=rec.brk[j]>0?1+rec.brk[j]:1-rec.thr[j]}u[i]=s/7}   // 0 flat out, 1 lifting, 2 braking
+  const P=[],C=[],ix=[];
+  for(let i=0;i<N;i++){
+    c.copy(G).lerp(Y,clamp(u[i]*2,0,1)).lerp(R,clamp(u[i]-0.5,0,1));
+    for(const [d,al] of[[-0.6,0],[-0.25,0.9],[0.25,0.9],[0.6,0]]){const q=o[i]+d;P.push(px[i]+tz[i]*q,py[i]+lift(q)+0.03,pz[i]-tx[i]*q);C.push(c.r,c.g,c.b,al)}
+    if(i<n)for(const q of[0,1,2]){const v=i*4+q;ix.push(v,v+4,v+1,v+1,v+4,v+5)}}
+  const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(P,3)); g.setAttribute('color',new THREE.Float32BufferAttribute(C,4)); g.setIndex(ix);
+  lineMesh=new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}));
+  lineMesh.visible=false; stage.add(lineMesh);
+}
+
 // ---------- dust ----------
 function puffTexture(){const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),gr=g.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,'#fff');gr.addColorStop(0.5,'#ffffff88');gr.addColorStop(1,'#fff0');g.fillStyle=gr;g.fillRect(0,0,64,64);return new THREE.CanvasTexture(c)}
 const DUST=500, dPos=new Float32Array(DUST*3).fill(-9999), dCol=new Float32Array(DUST*3), dVel=new Float32Array(DUST*3), dLife=new Float32Array(DUST), dMax=new Float32Array(DUST), dL=new Float32Array(DUST);
@@ -1174,6 +1238,7 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyF'){$('#fps').hidden^=1;store.set('fps',$('#fps').hidden?'0':'1')}
   if(e.code==='KeyQ'){setQuality({high:'low',low:'lite',lite:'minimum',minimum:'high'}[quality]);say('Graphics '+quality.toUpperCase(),1.5)}
   if(e.code==='KeyM'){muted=!muted;store.set('muted',muted?'1':'0')}
+  if(e.code==='KeyL'){showLine=!showLine;store.set('line',showLine?'1':'0');if(state==='race'||state==='count')say('Racing line '+(showLine?'on':'off'),1.2)}
   if(e.code==='Escape'&&state!=='menu'&&state!=='editor')(track?.custom&&fromEditor?openEditor:showMenu)();
   if(state==='editor'&&(e.ctrlKey||e.metaKey)&&e.code==='KeyZ'){ed.pts.pop();saveDraft();drawEditor()}
 });
@@ -1236,9 +1301,9 @@ function resetCar(){placeCar(car.idx);race.pen+=5;say('+5s back on the road')}
 function startStage(code,editor=false){
   code=clean(code); if(!code)return false;
   if(document.body.classList.contains('busy'))return true;   // already building one
-  if(!track||track.code!==code){const t=makeTrack(code);if(!t){alert(code.startsWith('E.')?'That track code is broken or the track is too short.':'Bad stage code.');return false}
-    // building takes a moment (seconds on a slow laptop): show the notice first, build on the next frames, then start
-    document.body.classList.add('busy');requestAnimationFrame(()=>requestAnimationFrame(()=>{track=t;buildStage(track);document.body.classList.remove('busy');startStage(code,editor)}));return true}
+  if(!track||track.code!==code||!track.line){const t=track?.code===code?track:makeTrack(code);if(!t){alert(code.startsWith('E.')?'That track code is broken or the track is too short.':'Bad stage code.');return false}
+    // building and planning the racing line take a moment (seconds on a slow laptop): show the notice first, build on the next frames, then start
+    document.body.classList.add('busy');requestAnimationFrame(()=>requestAnimationFrame(()=>{if(track!==t){track=t;buildStage(track)}try{planLine(track)}catch(e){console.warn('racing line failed',e);track.line={t:Infinity}}document.body.classList.remove('busy');startStage(code,editor)}));return true}
   fromEditor=editor; placeCar(track.start);
   race={code,t:0,pen:0,next:0,splits:[],count:3.2,intro:INTRO,outro:0};
   state='count'; ensureAudio(); mud=0; trauma=0;
@@ -1294,7 +1359,7 @@ $('#retry').onclick=()=>startStage(race.code,fromEditor);
 $('#toMenu').onclick=showMenu;
 // settings screen: each row is a row of buttons; the lit one is the current value, and every choice is saved
 const SET={quality:{get:()=>quality,set:v=>setQuality(v)}, cam:{get:()=>String(camMode),set:v=>{camMode=+v;store.set('cam',v)}},
-  sound:{get:()=>muted?'0':'1',set:v=>{muted=v==='0';store.set('muted',muted?'1':'0')}}, fps:{get:()=>$('#fps').hidden?'0':'1',set:v=>{$('#fps').hidden=v==='0';store.set('fps',v)}}};
+  sound:{get:()=>muted?'0':'1',set:v=>{muted=v==='0';store.set('muted',muted?'1':'0')}}, line:{get:()=>showLine?'1':'0',set:v=>{showLine=v==='1';store.set('line',v)}}, fps:{get:()=>$('#fps').hidden?'0':'1',set:v=>{$('#fps').hidden=v==='0';store.set('fps',v)}}};
 const drawSettings=()=>{for(const g of document.querySelectorAll('.seg'))for(const b of g.children)b.classList.toggle('on',b.dataset.v===SET[g.dataset.set].get())};
 for(const g of document.querySelectorAll('.seg'))g.onclick=e=>{const v=e.target.dataset?.v;if(v!=null){SET[g.dataset.set].set(v);drawSettings()}};
 $('#openSettings').onclick=()=>{$('#menu').classList.remove('on');$('#settings').classList.add('on');drawSettings()};
@@ -1484,8 +1549,9 @@ function frame(now){
     if(msgTimer>0){msgTimer-=dt;if(msgTimer<=0)$('#msg').textContent=''}
   }
   sky.position.copy(camera.position); if(hills)hills.position.set(camera.position.x,P.y-8,camera.position.z);
+  if(lineMesh)lineMesh.visible=showLine&&(state==='count'||state==='race');
   if(ULTRA&&fpsN===1)liteMats();   // also catches anything added after the stage was built
   if(LITE)renderer.render(scene,camera); else composer.render();   // LITE draws straight to the screen: no full-screen effect passes
 }
 renderer.setAnimationLoop(frame);
-window.__skid={get track(){return track},ensureAudio,get audio(){return audio},get scene(){return scene},placeCar,setQuality,car,cam:camera,makeTrack,keys,get race(){return race},get state(){return state},startStage,encodeCustom,ed,openEditor,drawEditor};   // handle for automated tests
+window.__skid={get track(){return track},planLine,ensureAudio,get audio(){return audio},get scene(){return scene},placeCar,setQuality,car,cam:camera,makeTrack,keys,get race(){return race},get state(){return state},startStage,encodeCustom,ed,openEditor,drawEditor};   // handle for automated tests
