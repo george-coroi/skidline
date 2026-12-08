@@ -20,6 +20,7 @@ Skidline is an original rally game made with three.js. Every stage is built from
 | **Daily stage** | A new stage every day, the same for everyone. |
 | **Random stages** | Any code makes a stage: a 2.3 km loop with hairpins, jumps and drops. |
 | **Three biomes** | Forest, Alpine (snow) and Canyon (desert), each with its own trees, colours and surfaces. |
+| **Night stages** | About one stage in four runs at night: moonlight, stars, and the car's lamps lighting the road. They are lighter to draw than day stages (no sun shadows, a shorter view). |
 | **Surfaces** | Tarmac, gravel and snow each grip differently. Grass costs a little speed. |
 | **Racing line** | A computer driver laps each stage with the game's own physics to find the fastest line. It is drawn on the road (green flat out, amber lift, red brake) and the gravel ruts follow it. |
 | **Medals** | Gold, silver and bronze are 10%, 22% and 38% slower than that computer lap, so each stage gets targets that match its difficulty. Split times at four checkpoints. |

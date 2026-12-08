@@ -142,7 +142,7 @@ function makeTrack(code){
     return h};
   const heightAt=(x,z,yn,d)=>{let k=clamp((d-W-8)/30,0,1);k=k*k*(3-2*k);return yn-0.2+k*hill(x,z,d)};   // ground beside the road sits just below it, so the road is not on a bank
   const cps=[0.2,0.4,0.6,0.8].map(f=>Math.floor(n*f)), start=6, finish=loop?n-4:n-8, dist=(finish-start)*STEP;
-  return {code,custom,loop,biome,n,px,py,pz,tx,tz,surf,heightAt,cps,start,finish,features,bendAt,medals:MEDALS.map(([m,v])=>[m,dist/v])};
+  return {code,custom,loop,biome,n,px,py,pz,tx,tz,surf,heightAt,cps,start,finish,features,bendAt,medals:MEDALS.map(([m,v])=>[m,dist/v]),night:!custom&&rngFrom(code+'/night')()<0.25};   // about one stage in four is run at night
 }
 // smallest distance between two parts of a closed path that are far apart along it (a spatial grid keeps this fast)
 function minGap(p){
@@ -207,14 +207,16 @@ flagMat.onBeforeCompile=s=>{s.uniforms.uTime=windU;s.vertexShader='uniform float
   '#include <begin_vertex>\nfloat ph=0.;\n#ifdef USE_INSTANCING\nph=instanceMatrix[3].x*0.3+instanceMatrix[3].z*0.2;\n#endif\ntransformed.z+=sin(uTime*7.+position.x*5.+ph)*0.1*position.x;')};
 flagMat.customProgramCacheKey=()=>'flag';
 // gradient sky dome and a ring of far hills; both follow the camera so they always look infinitely far away
-const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:{top:{value:new THREE.Color()},bottom:{value:new THREE.Color()},sunD:{value:new THREE.Vector3(-70,52,62).normalize()},glow:{value:new THREE.Color(0xffc68a)},uTime:windU},
+const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:{uNight:{value:0},top:{value:new THREE.Color()},bottom:{value:new THREE.Color()},sunD:{value:new THREE.Vector3(-70,52,62).normalize()},glow:{value:new THREE.Color(0xffc68a)},uTime:windU},
   vertexShader:'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   // gradient plus a soft glow and a bright disc around the sun, and soft clouds: noise on a flat cloud deck, warm on the sun side, thinning to the horizon, drifting slowly
-  fragmentShader:'uniform vec3 top;uniform vec3 bottom;uniform vec3 sunD;uniform vec3 glow;uniform float uTime;varying vec3 d;'+
+  fragmentShader:'uniform float uNight;uniform vec3 top;uniform vec3 bottom;uniform vec3 sunD;uniform vec3 glow;uniform float uTime;varying vec3 d;'+
   'float hs(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+vec2(1,1)),f.x),f.y);}'+
   'float fbm(vec2 p){float v=0.,a=.5;for(int k=0;k<5;k++){v+=a*vn(p);p=p*2.03+vec2(1.7,9.2);a*=.5;}return v;}'+
-  'void main(){vec3 n=normalize(d);float h=n.y;vec3 c=mix(bottom,top,smoothstep(0.,.5,h));float s=max(dot(n,sunD),0.);c+=glow*(pow(s,8.)*0.35+pow(s,64.)*0.6)+vec3(1.,.95,.85)*smoothstep(.9985,.9992,s)*4.;'+
-  'if(h>0.){vec2 uv=n.xz/(h+.12)*1.4+vec2(uTime*.006,uTime*.002);float cl=smoothstep(.52,.78,fbm(uv))*smoothstep(0.,.22,h);vec3 cc=mix(bottom,vec3(1.,.97,.92),.55)+glow*pow(s,4.)*.35;c=mix(c,cc,cl*.85);}'+
+  'void main(){vec3 n=normalize(d);float h=n.y;vec3 c=mix(bottom,top,smoothstep(0.,.5,h));float s=max(dot(n,sunD),0.);c+=glow*(pow(s,8.)*0.35+pow(s,64.)*0.6)+mix(vec3(1.,.95,.85)*4.,vec3(.85,.9,1.)*1.6,uNight)*smoothstep(.9985,.9992,s);'+
+  // night: stars, one per few hundred cells of a fine grid over the sky, twinkling a little and fading out near the horizon
+  'if(uNight>0.&&h>0.){vec3 q=n*240.,f=fract(q)-.5,g=floor(q);float r=hs(g.xy+g.z*vec2(1.31,7.17));c+=vec3(.9,.95,1.)*step(.9985,r)*smoothstep(.42,.12,length(f))*smoothstep(.04,.3,h)*(.6+.4*sin(uTime*2.+r*900.))*uNight*1.3;}'+
+  'if(h>0.){vec2 uv=n.xz/(h+.12)*1.4+vec2(uTime*.006,uTime*.002);float cl=smoothstep(.52,.78,fbm(uv))*smoothstep(0.,.22,h);vec3 cc=mix(bottom,vec3(1.,.97,.92),.55*(1.-.85*uNight))+glow*pow(s,4.)*.35;c=mix(c,cc,cl*.85*(1.-.3*uNight));}'+
   'gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}'});
 const pmrem=new THREE.PMREMGenerator(renderer), envScene=new THREE.Scene(); let envRT=null;
 function updateEnvironment(){   // reflections and soft sky light come from the same sky the player sees
@@ -225,9 +227,9 @@ function updateEnvironment(){   // reflections and soft sky light come from the 
 const sky=new THREE.Mesh(new THREE.SphereGeometry(1000,32,16),skyMat); sky.renderOrder=-2; if(LITE)sky.scale.setScalar(ULTRA?0.5:0.75); sky.frustumCulled=false; scene.add(sky);
 const hillsMat=new THREE.MeshBasicMaterial({vertexColors:true,fog:false,depthWrite:false}); let hills=null;
 // two rings for depth: a pale far range, then a lower, darker near range drawn over it; each fades into the haze at its foot
-function makeHills(biome,r,horizon){
+function makeHills(biome,r,horizon,night){
   if(hills){scene.remove(hills);hills.geometry.dispose()}
-  const pos=[],col=[],N=90, base=new THREE.Color(biome.hills);
+  const pos=[],col=[],N=90, base=new THREE.Color(biome.hills).multiplyScalar(night?0.12:1);
   for(const [R,haze,hk,foot] of [[900,0.5,1,0.9],[640,0.12,0.55,0.75]]){
     const top=base.clone().lerp(horizon,haze), low=top.clone().lerp(horizon,foot), H=[];
     for(let i=0;i<N;i++){
@@ -240,7 +242,7 @@ function makeHills(biome,r,horizon){
     }
   }
   const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3)); g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
-  hills=new THREE.Mesh(g,hillsMat); hills.renderOrder=-1; if(LITE)hills.scale.setScalar(ULTRA?0.55:0.8); hills.frustumCulled=false; scene.add(hills);
+  hills=new THREE.Mesh(g,hillsMat); hills.renderOrder=-1; hills.scale.setScalar(night?0.42:ULTRA?0.55:LITE?0.8:1); hills.frustumCulled=false; scene.add(hills);
   hillH.length=0;
 }
 const hillH=[];
@@ -268,18 +270,18 @@ const speedBlur=new ShaderPass({uniforms:{tDiffuse:{value:null},uStr:{value:0}},
 composer.addPass(speedBlur);
 composer.addPass(new OutputPass());
 // final grade, so the whole frame reads as one look: gentle contrast curve, warm highlights, cool shadows, soft vignette
-composer.addPass(new ShaderPass({uniforms:{tDiffuse:{value:null},uSat:{value:LOOK.sat},uCon:{value:LOOK.con},uWarm:{value:LOOK.warm},uVig:{value:LOOK.vig},uLift:{value:LOOK.lift}},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+const grade=new ShaderPass({uniforms:{tDiffuse:{value:null},uSat:{value:LOOK.sat},uCon:{value:LOOK.con},uWarm:{value:LOOK.warm},uVig:{value:LOOK.vig},uLift:{value:LOOK.lift}},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader:'uniform sampler2D tDiffuse;uniform float uSat,uCon,uWarm,uVig,uLift;varying vec2 vUv;void main(){vec3 c=texture2D(tDiffuse,vUv).rgb;float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,uSat);c=mix(c,c*c*(3.-2.*c),uCon);c=uLift+c*(1.-uLift);'+
-  'c+=(vec3(.03,.012,-.025)*l+vec3(-.01,.004,.02)*(1.-l))*uWarm;vec2 q=vUv-.5;c*=1.-dot(q,q)*uVig;gl_FragColor=vec4(clamp(c,0.,1.),1.);}'}));
+  'c+=(vec3(.03,.012,-.025)*l+vec3(-.01,.004,.02)*(1.-l))*uWarm;vec2 q=vUv-.5;c*=1.-dot(q,q)*uVig;gl_FragColor=vec4(clamp(c,0.,1.),1.);}'}); composer.addPass(grade);
 if(LITE)composer.setSize(1,1);   // LITE/MINIMUM never use the effects: keep their buffers tiny (built-in graphics take this memory from the computer's RAM)
 function setQuality(q){store.set('quality',q);if(q!==quality&&(LITE||q==='lite'||q==='minimum')){const u=new URL(location);u.searchParams.delete('gfx');location.href=u;return}   // LITE changes how the stage is built, so reload
-  quality=q;gtao.enabled=bloom.enabled=q==='high';renderer.setPixelRatio(ULTRA?0.7:Math.min(devicePixelRatio,q==='high'?1.5:1));resize()}
+  quality=q;gtao.enabled=bloom.enabled=q==='high';beam.castShadow=beam.visible&&q==='high';renderer.setPixelRatio(ULTRA?0.7:Math.min(devicePixelRatio,q==='high'?1.5:1));resize()}
 // ULTRA: swap the physically based materials for simple Lambert ones (same colours, textures and wind sway); the Color objects are shared so colour changes still apply
 const liteMat=new WeakMap();
 function liteMats(){scene.traverse(o=>{if(!o.material)return;const sw=m=>{if(!m.isMeshStandardMaterial)return m;let l=liteMat.get(m);if(!l){l=new THREE.MeshLambertMaterial();
   for(const k of['name','color','map','vertexColors','side','transparent','opacity','emissive','emissiveMap','emissiveIntensity','alphaTest','depthWrite','fog','flatShading','polygonOffset','polygonOffsetFactor','polygonOffsetUnits','onBeforeCompile'])l[k]=m[k];liteMat.set(m,l)}return l};
   o.material=Array.isArray(o.material)?o.material.map(sw):sw(o.material)})}
-if(ULTRA){hemi.intensity+=0.7;scene.add(hemi,new THREE.AmbientLight(0xffffff,0.6))}   // Lambert can't use the sky reflections, so it needs this fill light
+const amb=new THREE.AmbientLight(0xffffff,0.6); if(ULTRA){hemi.intensity+=0.7;scene.add(hemi,amb)}   // Lambert can't use the sky reflections, so it needs this fill light
 function resize(){renderer.setSize(innerWidth,innerHeight);if(!LITE){composer.setPixelRatio(renderer.getPixelRatio());composer.setSize(innerWidth,innerHeight)}camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(state==='editor')drawEditor()}
 addEventListener('resize',resize);
 const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:0.8});
@@ -326,10 +328,16 @@ function buildStage(tr){
   if(stage){scene.remove(stage);stage.traverse(o=>{o.geometry?.dispose();if(o.material&&o.material!==sharedMat)o.material.dispose?.()})}
   stage=new THREE.Group(); scene.add(stage); obstacles=new Map(); clearSkids();
   const {biome,n,px,py,pz,tx,tz,surf,heightAt}=tr, r=rngFrom(tr.code+'/look');
-  const horizon=new THREE.Color(biome.sky).lerp(GOLD,LOOK.gold); if(LOOK.hz)horizon.lerp(new THREE.Color(LOOK.hz[0]),LOOK.hz[1]);   // warm haze at the horizon; fog uses the same colour so they meet cleanly
-  scene.background=horizon.clone(); scene.fog=new THREE.Fog(horizon,120*LOOK.fog,560*LOOK.fog*(ULTRA?0.7:LITE?0.85:1));
-  skyMat.uniforms.top.value.set(biome.top); if(LOOK.top)skyMat.uniforms.top.value.lerp(new THREE.Color(LOOK.top[0]),LOOK.top[1]); skyMat.uniforms.glow.value.set(LOOK.sun); skyMat.uniforms.bottom.value.copy(horizon); makeHills(biome,r,horizon);
-  hemi.groundColor.set(biome.low); updateEnvironment(); renderer.toneMappingExposure=(biome.name==='Alpine'?0.98:1.18)*LOOK.exp; snowOn=AIR[biome.name];   // snow is bright already: less exposure keeps its shading instead of clipping to white
+  // night: a dim blue moon with no shadows to draw (which pays for the headlight), stars, and a shorter, darker view that also draws less
+  const night=tr.night, horizon=night?new THREE.Color(biome.sky).multiplyScalar(0.14).lerp(new THREE.Color(0x101a30),0.6):new THREE.Color(biome.sky).lerp(GOLD,LOOK.gold);
+  if(LOOK.hz&&!night)horizon.lerp(new THREE.Color(LOOK.hz[0]),LOOK.hz[1]);   // warm haze at the horizon; fog uses the same colour so they meet cleanly
+  scene.background=horizon.clone(); scene.fog=night?new THREE.Fog(horizon,25,380):new THREE.Fog(horizon,120*LOOK.fog,560*LOOK.fog*(ULTRA?0.7:LITE?0.85:1));
+  camera.far=night?420:ULTRA?520:LITE?800:1200; camera.updateProjectionMatrix(); sky.scale.setScalar(night?0.4:ULTRA?0.5:LITE?0.75:1);   // sky and hills stay inside the view
+  skyMat.uniforms.top.value.set(night?0x03081a:biome.top); if(LOOK.top&&!night)skyMat.uniforms.top.value.lerp(new THREE.Color(LOOK.top[0]),LOOK.top[1]); skyMat.uniforms.glow.value.set(night?0x7d93c9:LOOK.sun); skyMat.uniforms.bottom.value.copy(horizon); skyMat.uniforms.uNight.value=night?1:0; makeHills(biome,r,horizon,night);
+  sun.color.set(night?0x8fa6e0:LOOK.sun); sun.intensity=night?1.5:LOOK.si; sun.castShadow=!night; if(ULTRA){hemi.intensity=night?0.35:LOOK.hemi+0.7;amb.intensity=night?0.1:0.6}
+  beam.visible=night; beam.castShadow=night&&quality==='high'; lampMat.color.set(0xfff4d6).multiplyScalar(night?2.2:1); dustMat.color.setScalar(night?0.3:1); birds.visible=!night;
+  grade.uniforms.uLift.value=night?0:LOOK.lift; grade.uniforms.uVig.value=night?0.5:LOOK.vig; bloom.threshold=night?0.75:0.95; bloom.strength=night?0.45:0.22;   // lamps glow (HIGH)
+  hemi.groundColor.set(biome.low).multiplyScalar(night?0.15:1); updateEnvironment(); renderer.toneMappingExposure=night?1.25:(biome.name==='Alpine'?0.98:1.18)*LOOK.exp; snowOn=AIR[biome.name];   // snow is bright already: less exposure keeps its shading instead of clipping to white
   const ground=new THREE.Color(biome.ground), lowC=new THREE.Color(biome.low), hiC=new THREE.Color(biome.hi), rockC=new THREE.Color(biome.rock), tmpCol=new THREE.Color(), dryC=hiC.clone().lerp(new THREE.Color(0xb9a46a),0.55);
 
   // road: one smooth strip with shared vertices; colours across give verges, worn edges, two darker wheel ruts and a lighter crown
@@ -789,7 +797,7 @@ const snowGeo=new THREE.BufferGeometry(); snowGeo.setAttribute('position',new TH
 const snowPts=new THREE.Points(snowGeo,new THREE.PointsMaterial({color:0xffffff,size:0.3,map:puffTexture(),transparent:true,opacity:0.9,depthWrite:false})); snowPts.frustumCulled=false; snowPts.visible=false; scene.add(snowPts);
 const wrap=(v,m)=>((v%m)+m)%m-m/2, snowC=new THREE.Vector3();
 function animateSnow(t){
-  snowPts.visible=!!snowOn; if(!snowOn)return; const A=snowOn; snowGeo.setDrawRange(0,A.n); snowPts.material.color.set(A.c); snowPts.material.size=A.size; snowPts.material.opacity=A.op; snowC.set(car.x,car.y,car.z).lerp(camera.position,0.45);
+  snowPts.visible=!!snowOn; if(!snowOn)return; const A=snowOn; snowGeo.setDrawRange(0,A.n); snowPts.material.color.set(A.c).multiplyScalar(track?.night?0.3:1); snowPts.material.size=A.size; snowPts.material.opacity=A.op; snowC.set(car.x,car.y,car.z).lerp(camera.position,0.45);
   flakes.forEach((f,i)=>{if(i>=A.n)return;snowP[i*3]=snowC.x+wrap(f[0]+Math.sin(t*0.6+f[3])*0.7+t*A.wind*f[4]-snowC.x,70); snowP[i*3+1]=snowC.y+wrap(f[1]-t*A.fall*f[4]+Math.sin(t*1.3+f[3]*2)*A.wind*0.2-snowC.y,36); snowP[i*3+2]=snowC.z+wrap(f[2]+Math.cos(t*0.5+f[3])*0.7-snowC.z,70)});
   snowGeo.attributes.position.needsUpdate=true;
 }
@@ -831,7 +839,10 @@ function arch(tr,i,label,finish=false){
 // glossy clear-coat paint picks up the sky reflection, which is most of what makes the car read as premium
 const paint=new THREE.MeshPhysicalMaterial({color:COLOURS[clamp(+store.get('colour')||0,0,COLOURS.length-1)],roughness:0.32,metalness:0.15,clearcoat:1,clearcoatRoughness:0.06});
 const carRoot=new THREE.Group(), body=new THREE.Group(); carRoot.rotation.order='YXZ'; carRoot.add(body); scene.add(carRoot);
-const fronts=[],spins=[], brakeMat=new THREE.MeshStandardMaterial({color:0x5a0d0d,emissive:0xff2a1a,emissiveIntensity:0.2});
+const fronts=[],spins=[], brakeMat=new THREE.MeshStandardMaterial({color:0x5a0d0d,emissive:0xff2a1a,emissiveIntensity:0.2}), lampMat=new THREE.MeshBasicMaterial({color:0xfff4d6});
+// night: one spotlight stands in for all six lamps (each light costs every pixel it touches); it casts shadows only on HIGH
+const beam=new THREE.SpotLight(0xffefd2,220,170,0.62,0.65,1.15); beam.position.set(0,0.95,2.4); beam.target.position.set(0,-2.5,40); beam.visible=false; carRoot.add(beam,beam.target);
+beam.shadow.mapSize.set(1024,1024); beam.shadow.camera.near=0.5; beam.shadow.camera.far=150; beam.shadow.bias=-0.0004; beam.shadow.normalBias=0.04;
 let trauma=0;   // 0..1 camera shake amount, added by crashes
 let mud=0; const mudMat=new THREE.MeshStandardMaterial({color:0x6b5236,transparent:true,opacity:0,roughness:1,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
 // side profile drawn with curves (length along x, height along y), extruded across the width with a rounded bevel, then turned to face +z.
@@ -851,7 +862,7 @@ function numberTexture(plate){   // plate: the white door panel; without it, jus
   const rbox=(w,h,d,r=0.05)=>new RoundedBoxGeometry(w,h,d,3,Math.min(r,w/2-0.001,h/2-0.001,d/2-0.001));
   const black=new THREE.MeshStandardMaterial({color:0x17181b,roughness:0.6}), white=new THREE.MeshPhysicalMaterial({color:0xf2eee6,roughness:0.3,clearcoat:1,clearcoatRoughness:0.08});
   const glass=new THREE.MeshPhysicalMaterial({color:0x0d1318,roughness:0.04,metalness:0.2,clearcoat:1,clearcoatRoughness:0.02,transparent:true,opacity:0.62});   // tinted, so the crew and cage show through
-  const chrome=new THREE.MeshStandardMaterial({color:0xc4c8cc,metalness:1,roughness:0.22}), lamp=new THREE.MeshBasicMaterial({color:0xfff4d6});
+  const chrome=new THREE.MeshStandardMaterial({color:0xc4c8cc,metalness:1,roughness:0.22}), lamp=lampMat;
   const doorMat=new THREE.MeshStandardMaterial({map:numberTexture(true),transparent:true,roughness:0.4});
   // early-80s box-flared rally coupé, modelled on the Audi Quattro (no badges): about 4.4 m long; body 1.72 m wide, 1.9 m over the flares.
   // Built in layers that share one side profile language, so the parts read as one car:
@@ -1089,7 +1100,8 @@ function planLine(tr){
     if(i<n)for(const q of[0,1,2]){const v=i*4+q;ix.push(v,v+4,v+1,v+1,v+4,v+5)}}
   const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(P,3)); g.setAttribute('color',new THREE.Float32BufferAttribute(C,4)); g.setIndex(ix);
   lineMesh=new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}));
-  lineMesh.visible=false; stage.add(lineMesh);
+  lineMesh.visible=false; lineMesh.material.opacity=tr.night?0.7:1; stage.add(lineMesh);
+  lineMesh.onBeforeRender=(r,s,c,g,m)=>g.setDrawRange(0,m===lineMesh.material?Infinity:0);   // HIGH's contact shading redraws the scene with its own material, which gave the flat ribbon a dark outline: skip it there
 }
 
 // ---------- dust ----------
@@ -1312,13 +1324,13 @@ function startStage(code,editor=false){
   for(const i of track.cps){const t=document.createElement('div');t.className='tick';t.style.left=((i-track.start)/(track.finish-track.start)*100)+'%';$('#bar').append(t)}
   $('#target').innerHTML=track.medals.map(([m,t])=>m+' '+fmt(t)).join('<br>');
   mapBase(track);
-  $('#intro').innerHTML=`<b>${track.biome.name.toUpperCase()}</b><span>${track.custom?'Custom track':'Stage '+code} · ${stageInfo(track)}</span>`; $('#intro').classList.add('on');
+  $('#intro').innerHTML=`<b>${track.biome.name.toUpperCase()}${track.night?' BY NIGHT':''}</b><span>${track.custom?'Custom track':'Stage '+code} · ${stageInfo(track)}</span>`; $('#intro').classList.add('on');
   history.replaceState(null,'','?stage='+encodeURIComponent(code));
   return true;
 }
 const INTRO=2.8, OUTRO=2.2;
 const count=(k,word)=>k+' '+word+(k===1?'':'s');   // non-breaking space keeps "1 jump" on one line
-const stageInfo=t=>`${((t.finish-t.start)*STEP/1000).toFixed(1)} km ${t.loop?'loop':'stage'} · ${count(t.features.filter(f=>f.type==='jump').length,'jump')} · ${count(t.features.filter(f=>f.type==='drop').length,'drop')}`;
+const stageInfo=t=>`${((t.finish-t.start)*STEP/1000).toFixed(1)} km ${t.loop?'loop':'stage'}${t.night?' at night':''} · ${count(t.features.filter(f=>f.type==='jump').length,'jump')} · ${count(t.features.filter(f=>f.type==='drop').length,'drop')}`;
 function finish(){
   // slow-motion pass first; the results card slides in after it
   state='done'; race.outro=OUTRO; race.prevBest=+store.get('best-'+hashStr(race.code))||0;
@@ -1499,7 +1511,7 @@ function frame(now){
   carRoot.position.set(P.x,P.y,P.z); carRoot.rotation.y=P.h; carRoot.rotation.x=-P.pitch;
   body.rotation.z=clamp(-car.vr*0.012-car.yawV*Math.abs(car.vf)*0.0025,-0.12,0.12);
   body.rotation.x=clamp(-car.throttle*0.02,-0.05,0.05);
-  brakeMat.emissiveIntensity=(car.brake>0&&car.vf>0.5)||car.hand?3:0.2;
+  brakeMat.emissiveIntensity=(car.brake>0&&car.vf>0.5)||car.hand?3:track?.night?1.4:0.2;   // tail lights are on at night
   fronts.forEach(p=>p.rotation.y=car.steer*0.45); spins.forEach(s=>s.rotation.x+=car.vf*dt/0.37);
   updateDust(dt); updateSkids(dt); updateAudio();
   placeSun(P.x+Math.sin(P.h)*(LITE?25:45),P.y,P.z+Math.cos(P.h)*(LITE?25:45));   // shadow box sits ahead of the car, where you look
