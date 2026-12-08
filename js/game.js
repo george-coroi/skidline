@@ -916,8 +916,12 @@ function numberTexture(plate){   // plate: the white door panel; without it, jus
   const byName={Paint:paint,Glass:glass,Black:black,White:white,Chrome:chrome,Lamp:lamp,Indicator:amber,Brake:brakeMat,Red:new THREE.MeshStandardMaterial({color:0xb01810,roughness:0.6})};
   new GLTFLoader().load('models/car.glb'+VER,g=>{
     for(const o of [...body.children])if(!keep.has(o.material)){body.remove(o);o.geometry.dispose()}
-    g.scene.traverse(o=>{if(o.isMesh){o.material=byName[o.material.name]??black;o.castShadow=o.receiveShadow=true}});
-    body.add(g.scene);
+    // ~130 parts become one mesh per material (about 10), so the car costs ~20 draw calls a frame with its shadow instead of ~260
+    g.scene.updateMatrixWorld(true); const parts=new Map();
+    g.scene.traverse(o=>{if(!o.isMesh)return;const m=byName[o.material.name]??black, geo=(o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone()).applyMatrix4(o.matrixWorld);
+      for(const k of Object.keys(geo.attributes))if(k!=='position'&&k!=='normal')geo.deleteAttribute(k); if(!geo.attributes.normal)geo.computeVertexNormals();
+      if(!parts.has(m))parts.set(m,[]); parts.get(m).push(geo)});
+    for(const [m,list] of parts){const o=new THREE.Mesh(mergeGeometries(list),m);o.castShadow=o.receiveShadow=true;body.add(o)}
   },undefined,e=>console.warn('car model not loaded, using the built-in one',e));
 }
 const car={x:0,z:0,y:0,h:0,vx:0,vz:0,yawV:0,steer:0,idx:0,d:0,surf:'gravel',vf:0,vr:0,pitch:0,throttle:0,hand:false};
