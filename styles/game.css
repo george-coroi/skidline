@@ -32,8 +32,9 @@ button,input{font:inherit;color:inherit}
 /* menus: a full-height rail on the left, the car stays in view on the right */
 .screen{position:fixed;inset:0;display:flex;background:linear-gradient(90deg,#0d0e0c80,#0d0e0c00 60%);opacity:0;visibility:hidden;transition:opacity .45s,visibility .45s}
 .screen.on{opacity:1;visibility:visible}
-.card{width:min(460px,100%);height:100%;overflow:auto;display:flex;flex-direction:column;justify-content:center;padding:48px 40px;background:var(--panel);border-right:1px solid var(--line);
+.card{width:min(460px,100%);height:100%;overflow:auto;display:flex;flex-direction:column;justify-content:flex-start;padding:48px 40px;background:var(--panel);border-right:1px solid var(--line);
   transform:translateX(-24px);transition:transform .8s var(--ease);scrollbar-width:thin;scrollbar-color:#f2eee633 transparent}
+.card>:first-child{margin-top:auto}.card>:last-child{margin-bottom:auto}   /* centred when it fits; when it does not, it starts at the top and scrolls (plain centring cut the title off on short screens) */
 .screen.on .card{transform:none}
 @media (max-width:760px){.screen{align-items:flex-end;background:linear-gradient(180deg,#0000 40%,#0d0e0c99)}
   .card{width:100%;height:auto;max-height:74%;justify-content:flex-start;padding:24px 20px 28px;border-right:0;border-top:1px solid var(--line);transform:translateY(24px)}}
