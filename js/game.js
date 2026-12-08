@@ -173,7 +173,8 @@ function minGap(p){
 // first visit: built-in laptop graphics (Intel, AMD "Radeon Graphics"/Vega, software) or a 4-thread processor start on LITE; a saved choice always wins
 const firstQuality=()=>{try{const g=document.createElement('canvas').getContext('webgl'),e=g?.getExtension('WEBGL_debug_renderer_info'),r=e?g.getParameter(e.UNMASKED_RENDERER_WEBGL):'';g?.getExtension('WEBGL_lose_context')?.loseContext();
   return (/Intel(?!.*Arc)|Radeon(\(TM\))? Graphics|Vega|SwiftShader|llvmpipe|Basic Render/i.test(r)||(navigator.hardwareConcurrency||8)<=4)?'lite':'high'}catch{return 'high'}};
-let quality=new URLSearchParams(location.search).get('gfx')||store.get('quality')||firstQuality(); const ULTRA=quality==='ultra', LITE=ULTRA||quality==='lite';   // ULTRA: LITE plus no shadows or smoothing, simple lighting, lower resolution, shorter view, fewer plants (the first LITE, kept just in case)
+let quality=new URLSearchParams(location.search).get('gfx')||store.get('quality')||firstQuality(); if(quality==='ultra')quality='minimum';   // old name
+const ULTRA=quality==='minimum', LITE=ULTRA||quality==='lite';   // ULTRA: LITE plus no shadows or smoothing, simple lighting, lower resolution, shorter view, fewer plants (the first LITE, kept just in case)
 const renderer=new THREE.WebGLRenderer({antialias:!ULTRA,powerPreference:'high-performance'});
 renderer.setPixelRatio(ULTRA?0.7:LITE?1:Math.min(devicePixelRatio,1.5)); renderer.setSize(innerWidth,innerHeight);   // 2x pixel ratio was the biggest GPU cost
 renderer.shadowMap.enabled=!ULTRA; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
@@ -270,7 +271,7 @@ composer.addPass(new OutputPass());
 composer.addPass(new ShaderPass({uniforms:{tDiffuse:{value:null},uSat:{value:LOOK.sat},uCon:{value:LOOK.con},uWarm:{value:LOOK.warm},uVig:{value:LOOK.vig},uLift:{value:LOOK.lift}},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader:'uniform sampler2D tDiffuse;uniform float uSat,uCon,uWarm,uVig,uLift;varying vec2 vUv;void main(){vec3 c=texture2D(tDiffuse,vUv).rgb;float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,uSat);c=mix(c,c*c*(3.-2.*c),uCon);c=uLift+c*(1.-uLift);'+
   'c+=(vec3(.03,.012,-.025)*l+vec3(-.01,.004,.02)*(1.-l))*uWarm;vec2 q=vUv-.5;c*=1.-dot(q,q)*uVig;gl_FragColor=vec4(clamp(c,0.,1.),1.);}'}));
-function setQuality(q){store.set('quality',q);if(q!==quality&&(LITE||q==='lite'||q==='ultra')){const u=new URL(location);u.searchParams.delete('gfx');location.href=u;return}   // LITE changes how the stage is built, so reload
+function setQuality(q){store.set('quality',q);if(q!==quality&&(LITE||q==='lite'||q==='minimum')){const u=new URL(location);u.searchParams.delete('gfx');location.href=u;return}   // LITE changes how the stage is built, so reload
   quality=q;gtao.enabled=bloom.enabled=q==='high';renderer.setPixelRatio(ULTRA?0.7:Math.min(devicePixelRatio,q==='high'?1.5:1));resize()}
 // ULTRA: swap the physically based materials for simple Lambert ones (same colours, textures and wind sway); the Color objects are shared so colour changes still apply
 const liteMat=new WeakMap();
@@ -1170,7 +1171,7 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyR'&&state==='race')resetCar();
   if(e.code==='KeyC'){camMode^=1;store.set('cam',camMode)}
   if(e.code==='KeyF'){$('#fps').hidden^=1;store.set('fps',$('#fps').hidden?'0':'1')}
-  if(e.code==='KeyQ'){setQuality({high:'low',low:'lite',lite:'ultra',ultra:'high'}[quality]);say('Graphics '+quality.toUpperCase(),1.5)}
+  if(e.code==='KeyQ'){setQuality({high:'low',low:'lite',lite:'minimum',minimum:'high'}[quality]);say('Graphics '+quality.toUpperCase(),1.5)}
   if(e.code==='KeyM'){muted=!muted;store.set('muted',muted?'1':'0')}
   if(e.code==='Escape'&&state!=='menu'&&state!=='editor')(track?.custom&&fromEditor?openEditor:showMenu)();
   if(state==='editor'&&(e.ctrlKey||e.metaKey)&&e.code==='KeyZ'){ed.pts.pop();saveDraft();drawEditor()}
@@ -1273,7 +1274,7 @@ function showResults(){
 }
 let autoDropped2=false;   // set when LOW is still too slow (see the FPS check)
 function showMenu(){
-  if(autoDropped2&&!ULTRA){setQuality(LITE?'ultra':'lite');return}   // LOW (or LITE) was still too slow in the last race: reload one step lighter now, between races
+  if(autoDropped2&&!ULTRA){setQuality(LITE?'minimum':'lite');return}   // LOW (or LITE) was still too slow in the last race: reload one step lighter now, between races
   state='menu'; for(const id of['#settings','#done','#hud','#intro','#finishFlash'])$(id).classList.remove('on'); $('#editor').classList.remove('on'); $('#menu').classList.add('on');
   const b=+store.get('best-'+hashStr(dailyCode())); $('#dailyBest').textContent=b?'best '+fmt(b):new Date().toISOString().slice(0,10);
   if(track){$('#stageInfo').textContent=(track.code===dailyCode()?"Today's stage":track.custom?'Custom track':'Stage '+track.code)+' · '+track.biome.name+' · '+stageInfo(track);drawTrackMap(track,$('#menuMap'))}
@@ -1396,7 +1397,7 @@ function frame(now){
   if(fpsT>=0.5){const fps=fpsN/fpsT;$('#fps').textContent=Math.round(fps)+' FPS · '+quality.toUpperCase();fpsN=fpsT=0;
     // if the computer can't keep up while racing, drop to low quality once rather than stutter
     slow=state==='race'&&fps<40?slow+1:0; if(slow>=6&&quality==='high'&&!autoDropped){autoDropped=true;setQuality('low');say('Graphics set to LOW for smoothness · Q to change',3)}
-    else if(slow>=10&&(quality==='low'||quality==='lite')&&fps<30&&!autoDropped2){autoDropped2=true;say('Still slow: '+(LITE?'ULTRA':'LITE')+' graphics from the next menu',4)}}
+    else if(slow>=10&&(quality==='low'||quality==='lite')&&fps<30&&!autoDropped2){autoDropped2=true;say('Still slow: '+(LITE?'MINIMUM':'LITE')+' graphics from the next menu',4)}}
   const inp=readInput(), H=1/120;
   windU.value=now/1000; animateCrowd(now/1000); animateBirds(now/1000); animateSnow(now/1000); speedBlur.uniforms.uStr.value=state==='race'?clamp((Math.hypot(car.vx,car.vz)-14)/30,0,1)*0.022:0;
   if(state==='race'||state==='done'){
