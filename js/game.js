@@ -1273,7 +1273,7 @@ function showResults(){
 }
 let autoDropped2=false;   // set when LOW is still too slow (see the FPS check)
 function showMenu(){
-  if(autoDropped2&&!LITE){setQuality('lite');return}   // LOW was still too slow in the last race: reload in LITE now, between races
+  if(autoDropped2&&!ULTRA){setQuality(LITE?'ultra':'lite');return}   // LOW (or LITE) was still too slow in the last race: reload one step lighter now, between races
   state='menu'; for(const id of['#settings','#done','#hud','#intro','#finishFlash'])$(id).classList.remove('on'); $('#editor').classList.remove('on'); $('#menu').classList.add('on');
   const b=+store.get('best-'+hashStr(dailyCode())); $('#dailyBest').textContent=b?'best '+fmt(b):new Date().toISOString().slice(0,10);
   if(track){$('#stageInfo').textContent=(track.code===dailyCode()?"Today's stage":track.custom?'Custom track':'Stage '+track.code)+' · '+track.biome.name+' · '+stageInfo(track);drawTrackMap(track,$('#menuMap'))}
@@ -1396,7 +1396,7 @@ function frame(now){
   if(fpsT>=0.5){const fps=fpsN/fpsT;$('#fps').textContent=Math.round(fps)+' FPS · '+quality.toUpperCase();fpsN=fpsT=0;
     // if the computer can't keep up while racing, drop to low quality once rather than stutter
     slow=state==='race'&&fps<40?slow+1:0; if(slow>=6&&quality==='high'&&!autoDropped){autoDropped=true;setQuality('low');say('Graphics set to LOW for smoothness · Q to change',3)}
-    else if(slow>=10&&quality==='low'&&fps<30&&!autoDropped2){autoDropped2=true;say('Still slow: LITE graphics from the next menu',4)}}
+    else if(slow>=10&&(quality==='low'||quality==='lite')&&fps<30&&!autoDropped2){autoDropped2=true;say('Still slow: '+(LITE?'ULTRA':'LITE')+' graphics from the next menu',4)}}
   const inp=readInput(), H=1/120;
   windU.value=now/1000; animateCrowd(now/1000); animateBirds(now/1000); animateSnow(now/1000); speedBlur.uniforms.uStr.value=state==='race'?clamp((Math.hypot(car.vx,car.vz)-14)/30,0,1)*0.022:0;
   if(state==='race'||state==='done'){
