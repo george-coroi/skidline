@@ -1,3 +1,4 @@
+@font-face{font-family:Archivo;font-style:normal;font-weight:400 900;font-stretch:62% 125%;font-display:swap;src:url(../vendor/fonts/archivo-latin.woff2) format('woff2')}   /* Archivo (SIL Open Font Licence), latin subset */
 /* one type family, three widths: wide for display and numbers, normal for reading, narrow capitals for labels */
 :root{--ink:#f2eee6;--dim:#f2eee6a8;--accent:#ff7a1a;--panel:#0d0e0ced;--line:#f2eee61f;--wide:125%;--narrow:75%;--ease:cubic-bezier(.16,1,.3,1)}
 *{box-sizing:border-box;margin:0;padding:0}

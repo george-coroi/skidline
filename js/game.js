@@ -366,13 +366,25 @@ function buildStage(tr){
   // terrain: a smooth indexed grid (shared vertices, smooth normals); heights follow the nearest bit of road
   const SG=16, sg=new Map(); for(let k=0;k<M;k++){const key=Math.floor(ex[k]/SG)+','+Math.floor(ez[k]/SG);if(!sg.has(key))sg.set(key,[]);sg.get(key).push(k)}
   const cell=6, nx=Math.ceil((x1-x0)/cell), nz=Math.ceil((z1-z0)/cell), NX=nx+1, hs=new Float32Array(NX*(nz+1)), ds=new Float32Array(NX*(nz+1));
+  // speed (this was most of the stage build): the nearest road point comes from a 32 m bucket grid searched ring by ring,
+  // and the far-field height blend (smooth, only used away from the road) is worked out every 4th grid point and interpolated
+  const BG=32, bnx=Math.ceil((x1-x0)/BG)+1, bnz=Math.ceil((z1-z0)/BG)+1, bk3=Array.from({length:bnx*bnz},()=>[]);
+  for(let k=0;k<M;k+=3)bk3[Math.floor((ez[k]-z0)/BG)*bnx+Math.floor((ex[k]-x0)/BG)].push(k);
+  const CB=4, cnx=Math.ceil(nx/CB)+1, cnz=Math.ceil(nz/CB)+1, blend=new Float32Array(cnx*cnz);
+  for(let cj=0;cj<cnz;cj++)for(let ci=0;ci<cnx;ci++){const x=x0+ci*CB*cell,z=z0+cj*CB*cell;let sw=0,sy=0;
+    for(let k=0;k<M;k+=3){const dx=x-ex[k],dz=z-ez[k],d=dx*dx+dz*dz,w=1/(d*d+1);sw+=w;sy+=w*ey[k]}blend[cj*cnx+ci]=sy/sw}
   for(let j=0;j<=nz;j++)for(let i=0;i<=nx;i++){
-    const x=x0+i*cell,z=z0+j*cell; let best=1e18,bk=0,sw=0,sy=0;
-    for(let k=0;k<M;k+=3){const dx=x-ex[k],dz=z-ez[k],d=dx*dx+dz*dz,w=1/(d*d+1);sw+=w;sy+=w*ey[k];if(d<best){best=d;bk=k}}
+    const x=x0+i*cell,z=z0+j*cell, qx=Math.floor((x-x0)/BG), qz=Math.floor((z-z0)/BG); let best=1e18,bk=0;
+    for(let r=0;r<Math.max(bnx,bnz);r++){
+      for(let b=qz-r;b<=qz+r;b++){if(b<0||b>=bnz)continue;const edge=b===qz-r||b===qz+r;
+        for(let a=qx-r;a<=qx+r;a+=edge?1:2*r||1){if(a<0||a>=bnx)continue;for(const k of bk3[b*bnx+a]){const dx=x-ex[k],dz=z-ez[k],d=dx*dx+dz*dz;if(d<best||(d===best&&k<bk)){best=d;bk=k}}}}
+      if(best<=(r*BG)*(r*BG))break}   // everything in the next ring is at least r*BG away
     // away from the road, follow a distance-weighted blend of road heights rather than the single nearest point:
     // halfway between two parts of the road at different heights the nearest point flips, which left a jagged cliff
     const dd=Math.sqrt(best), f=clamp((dd-W-8)/30,0,1);
-    ds[j*NX+i]=dd; let h=heightAt(x,z,ey[bk]+(sy/sw-ey[bk])*f,dd)-(dd<W+3?0.6:0);   // tuck the ground under the road and its verge, so the edge meets the ground on the steep part of the bank (a shallow meeting zig-zagged along the 6 m grid on bends)
+    let bl=ey[bk]; if(f>0){const u=i/CB,v=j/CB,ci=Math.min(Math.floor(u),cnx-2),cj=Math.min(Math.floor(v),cnz-2),fu=u-ci,fv=v-cj,o=cj*cnx+ci;
+      bl=(blend[o]*(1-fu)+blend[o+1]*fu)*(1-fv)+(blend[o+cnx]*(1-fu)+blend[o+cnx+1]*fu)*fv}
+    ds[j*NX+i]=dd; let h=heightAt(x,z,ey[bk]+(bl-ey[bk])*f,dd)-(dd<W+3?0.6:0);   // tuck the ground under the road and its verge, so the edge meets the ground on the steep part of the bank (a shallow meeting zig-zagged along the 6 m grid on bends)
     // where roads cross or pass close (editor tracks), the ground must also stay below every other road part near this point,
     // with a bank sloping up from its edge; otherwise the higher road's ground buries the lower road
     const gx=Math.floor(x/SG),gz=Math.floor(z/SG);
