@@ -281,7 +281,10 @@ if(LITE)composer.setSize(1,1);   // LITE/MINIMUM never use the effects: keep the
 let blobShadow=null;
 function carShadow(){if(!blobShadow)return;const hi=quality==='high';carRoot.traverse(o=>{if(o.isMesh&&o!==blobShadow)o.castShadow=hi});blobShadow.visible=!hi;sun.shadow.autoUpdate=hi;sun.shadow.needsUpdate=true}
 function setQuality(q){store.set('quality',q);if(q!==quality&&(LITE||q==='lite'||q==='minimum')){const u=new URL(location);u.searchParams.delete('gfx');location.href=u;return}   // LITE changes how the stage is built, so reload
-  quality=q;gtao.enabled=bloom.enabled=q==='high';beam.castShadow=beam.visible&&q==='high';carShadow();renderer.setPixelRatio(ULTRA?0.7:Math.min(devicePixelRatio,q==='high'?1.5:1));resize()}
+  quality=q;gtao.enabled=bloom.enabled=q==='high';beam.castShadow=beam.visible&&q==='high';carShadow();applyRes()}
+// dynamic resolution: when racing is slow, draw fewer pixels (down to 60%) and creep back up when there is room; the HUD is not affected
+let resScale=1;
+function applyRes(){renderer.setPixelRatio((ULTRA?0.7:Math.min(devicePixelRatio,quality==='high'?1.5:1))*resScale);resize()}
 // ULTRA: swap the physically based materials for simple Lambert ones (same colours, textures and wind sway); the Color objects are shared so colour changes still apply
 const liteMat=new WeakMap();
 function liteMats(){scene.traverse(o=>{if(!o.material)return;const sw=m=>{if(!m.isMeshStandardMaterial)return m;let l=liteMat.get(m);if(!l){l=new THREE.MeshLambertMaterial();
@@ -617,7 +620,8 @@ function buildStage(tr){
     kindB.forEach(t=>t.c=shade(0x5f8a4c,0.06));   // cactus: a trunk and two arms with rounded tops
     const arm=(x,y0,h,r)=>[new THREE.CylinderGeometry(r,r,h,10).translate(x,y0+h/2,0),new THREE.SphereGeometry(r,10,6,0,Math.PI*2,0,Math.PI/2).translate(x,y0+h,0)];
     const cactus=mergeGeometries([...arm(0,0,5,0.45),...arm(1.0,2.3,1.6,0.3),...arm(-0.9,2.8,1.3,0.28),new THREE.CylinderGeometry(0.3,0.3,1.0,10).rotateZ(Math.PI/2).translate(0.5,2.4,0),new THREE.CylinderGeometry(0.28,0.28,0.9,10).rotateZ(Math.PI/2).translate(-0.45,2.9,0)].map(g=>{g.deleteAttribute('uv');return g}));
-    const sag=sceneryGeo('Saguaro'); instanced(sag??cactus,new THREE.MeshStandardMaterial({name:'cactus',color:0xffffff,vertexColors:!!sag,roughness:0.7}),kindB);
+    // Lite/Low: the simple built cactus (~0.4k triangles) instead of the modelled one (1.6k); ~380 of them were the biggest triangle cost
+    const sag=LITE||quality==='low'?null:sceneryGeo('Saguaro'); instanced(sag??cactus,new THREE.MeshStandardMaterial({name:'cactus',color:0xffffff,vertexColors:!!sag,roughness:0.7}),kindB);
   } else {
     const tier=(r0,h,y,seed)=>organic(new THREE.ConeGeometry(r0,h,14,3),0.06,seed).translate(0,y,0);
     const pine=shadeByHeight(mergeGeometries([tier(2.7,3.6,3.4,1),tier(2.2,3.2,5.0,2),tier(1.7,2.8,6.5,3),tier(1.1,2.4,7.9,4)]),1.5,9.2,0.58);
@@ -1493,9 +1497,10 @@ function frame(now){
   fpsN++; fpsT+=clamp(raw,0,1); fpsT2+=clamp(raw,0,1)**2;   // real time, so the counter can show below 20 FPS
   if(fpsT>=0.5){const fps=fpsN/fpsT, mean=fpsT/fpsN, jit=Math.sqrt(Math.max(0,fpsT2/fpsN-mean*mean));
     // battery saver caps Chrome at 30 (or 20) FPS with very even frames; a struggling computer gives uneven ones. Only the second counts as slow
-    const capped=jit<0.003&&[1/30,1/20].some(c=>Math.abs(mean-c)<0.0025);$('#fps').textContent=Math.round(fps)+' FPS · '+quality.toUpperCase();fpsN=fpsT=fpsT2=0;
+    const capped=jit<0.003&&[1/30,1/20].some(c=>Math.abs(mean-c)<0.0025);$('#fps').textContent=Math.round(fps)+' FPS · '+quality.toUpperCase()+(resScale<1?' · '+Math.round(resScale*100)+'% res':'');fpsN=fpsT=fpsT2=0;
     // if the computer can't keep up while racing, drop to low quality once rather than stutter
-    slow=state==='race'&&fps<40&&!capped?slow+1:0; if(slow>=6&&quality==='high'&&!autoDropped){autoDropped=true;setQuality('low');say('Graphics set to LOW for smoothness · Q to change',3)}
+    slow=state==='race'&&fps<40&&!capped?slow+1:0;
+    if(state==='race'&&!capped){const r=fps<45?Math.max(0.6,resScale-0.1):fps>57?Math.min(1,resScale+0.05):resScale;if(r!==resScale){resScale=r;applyRes()}} if(slow>=6&&quality==='high'&&!autoDropped){autoDropped=true;setQuality('low');say('Graphics set to LOW for smoothness · Q to change',3)}
     else if(slow>=10&&(quality==='low'||quality==='lite')&&fps<30&&!autoDropped2){autoDropped2=true;say('Still slow: '+(LITE?'MINIMUM':'LITE')+' graphics from the next menu',4)}}
   const inp=readInput(), H=1/120;
   windU.value=now/1000; animateCrowd(now/1000); animateBirds(now/1000); animateSnow(now/1000); speedBlur.uniforms.uStr.value=state==='race'?clamp((Math.hypot(car.vx,car.vz)-14)/30,0,1)*0.022:0;
