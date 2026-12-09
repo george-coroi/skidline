@@ -170,9 +170,10 @@ function minGap(p){
 
 // ---------- three.js setup ----------
 // LITE graphics (?gfx=lite, or Q): for school laptops. The LOW look (shadows, smooth edges, full resolution) with about the scenery budget of v69, which ran well on them
-// first visit: built-in laptop graphics (Intel, AMD "Radeon Graphics"/Vega, software) or a 4-thread processor start on LITE; a saved choice always wins
+// first visit: software drawing starts on MINIMUM; built-in graphics (Intel, AMD "Radeon Graphics"/Vega) or a 4-thread processor start on LITE; a saved choice always wins
 const firstQuality=()=>{try{const g=document.createElement('canvas').getContext('webgl'),e=g?.getExtension('WEBGL_debug_renderer_info'),r=e?g.getParameter(e.UNMASKED_RENDERER_WEBGL):'';g?.getExtension('WEBGL_lose_context')?.loseContext();
-  return (/Intel(?!.*Arc)|Radeon(\(TM\))? Graphics|Vega|SwiftShader|llvmpipe|Basic Render/i.test(r)||(navigator.hardwareConcurrency||8)<=4)?'lite':'high'}catch{return 'high'}};
+  if(/SwiftShader|llvmpipe|Basic Render/i.test(r))return 'minimum';   // no graphics chip in use: the processor draws everything, so start on the lightest setting
+  return (/Intel(?!.*Arc)|Radeon(\(TM\))? Graphics|Vega/i.test(r)||(navigator.hardwareConcurrency||8)<=4)?'lite':'high'}catch{return 'high'}};
 let quality=new URLSearchParams(location.search).get('gfx')||store.get('quality')||firstQuality(); if(quality==='ultra')quality='minimum';   // old name
 const ULTRA=quality==='minimum', LITE=ULTRA||quality==='lite';   // ULTRA: LITE plus no shadows or smoothing, simple lighting, lower resolution, shorter view, fewer plants (the first LITE, kept just in case)
 const renderer=new THREE.WebGLRenderer({antialias:!ULTRA,powerPreference:'high-performance'});
