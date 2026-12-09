@@ -249,7 +249,10 @@ const hillH=[];
 sun.castShadow=true; const SHADOW_RES=LITE?1024:2048; sun.shadow.mapSize.set(SHADOW_RES,SHADOW_RES); sun.shadow.bias=-0.0002; sun.shadow.normalBias=0.06;   // normalBias stops striped "shadow acne"
 const SHADOW_HALF=LITE?55:90; Object.assign(sun.shadow.camera,{left:-SHADOW_HALF,right:SHADOW_HALF,top:SHADOW_HALF,bottom:-SHADOW_HALF,near:10,far:320});   // LITE: a smaller box near the car at about the same sharpness, half the shadow drawing
 const sunDir=new THREE.Vector3(-70,52,62).normalize(), sunX=new THREE.Vector3().crossVectors(new THREE.Vector3(0,1,0),sunDir).normalize(), sunY=new THREE.Vector3().crossVectors(sunDir,sunX), sunC=new THREE.Vector3();
+// below HIGH the sun's shadow is drawn once and reused until the car has moved ~15 m (the car itself gets a soft blob instead)
+let sunLast=null;
 function placeSun(x,y,z){
+  if(!sun.shadow.autoUpdate){if(sunLast&&!sun.shadow.needsUpdate&&Math.hypot(x-sunLast.x,y-sunLast.y,z-sunLast.z)<15)return; sunLast={x,y,z}; sun.shadow.needsUpdate=true}
   // snap the shadow box to whole shadow pixels in the light's view, so shadow edges don't crawl as you drive
   const texel=SHADOW_HALF*2/SHADOW_RES; sunC.set(x,y,z);
   const a=Math.round(sunC.dot(sunX)/texel)*texel, b=Math.round(sunC.dot(sunY)/texel)*texel, c=sunC.dot(sunDir);
@@ -274,8 +277,10 @@ const grade=new ShaderPass({uniforms:{tDiffuse:{value:null},uSat:{value:LOOK.sat
   fragmentShader:'uniform sampler2D tDiffuse;uniform float uSat,uCon,uWarm,uVig,uLift;varying vec2 vUv;void main(){vec3 c=texture2D(tDiffuse,vUv).rgb;float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,uSat);c=mix(c,c*c*(3.-2.*c),uCon);c=uLift+c*(1.-uLift);'+
   'c+=(vec3(.03,.012,-.025)*l+vec3(-.01,.004,.02)*(1.-l))*uWarm;vec2 q=vUv-.5;c*=1.-dot(q,q)*uVig;gl_FragColor=vec4(clamp(c,0.,1.),1.);}'}); composer.addPass(grade);
 if(LITE)composer.setSize(1,1);   // LITE/MINIMUM never use the effects: keep their buffers tiny (built-in graphics take this memory from the computer's RAM)
+let blobShadow=null;
+function carShadow(){if(!blobShadow)return;const hi=quality==='high';carRoot.traverse(o=>{if(o.isMesh&&o!==blobShadow)o.castShadow=hi});blobShadow.visible=!hi;sun.shadow.autoUpdate=hi;sun.shadow.needsUpdate=true}
 function setQuality(q){store.set('quality',q);if(q!==quality&&(LITE||q==='lite'||q==='minimum')){const u=new URL(location);u.searchParams.delete('gfx');location.href=u;return}   // LITE changes how the stage is built, so reload
-  quality=q;gtao.enabled=bloom.enabled=q==='high';beam.castShadow=beam.visible&&q==='high';renderer.setPixelRatio(ULTRA?0.7:Math.min(devicePixelRatio,q==='high'?1.5:1));resize()}
+  quality=q;gtao.enabled=bloom.enabled=q==='high';beam.castShadow=beam.visible&&q==='high';carShadow();renderer.setPixelRatio(ULTRA?0.7:Math.min(devicePixelRatio,q==='high'?1.5:1));resize()}
 // ULTRA: swap the physically based materials for simple Lambert ones (same colours, textures and wind sway); the Color objects are shared so colour changes still apply
 const liteMat=new WeakMap();
 function liteMats(){scene.traverse(o=>{if(!o.material)return;const sw=m=>{if(!m.isMeshStandardMaterial)return m;let l=liteMat.get(m);if(!l){l=new THREE.MeshLambertMaterial();
@@ -325,6 +330,7 @@ let stage=null, track=null, obstacles=new Map();
 const MUD=new THREE.Color(0x4a4434), SAND=new THREE.Color(0xe9c99a), REDROCK=new THREE.Color(0x9a4a2a);   // Canyon ground: pale sand and deep red sandstone
 const sharedMat=new THREE.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:1});
 function buildStage(tr){
+  sun.shadow.needsUpdate=true;   // new stage: redraw the cached shadow
   if(stage){scene.remove(stage);stage.traverse(o=>{o.geometry?.dispose();if(o.material&&o.material!==sharedMat)o.material.dispose?.()})}
   stage=new THREE.Group(); scene.add(stage); obstacles=new Map(); clearSkids();
   const {biome,n,px,py,pz,tx,tz,surf,heightAt}=tr, r=rngFrom(tr.code+'/look');
@@ -839,6 +845,9 @@ function arch(tr,i,label,finish=false){
 // glossy clear-coat paint picks up the sky reflection, which is most of what makes the car read as premium
 const paint=new THREE.MeshPhysicalMaterial({color:COLOURS[clamp(+store.get('colour')||0,0,COLOURS.length-1)],roughness:0.32,metalness:0.15,clearcoat:1,clearcoatRoughness:0.06});
 const carRoot=new THREE.Group(), body=new THREE.Group(); carRoot.rotation.order='YXZ'; carRoot.add(body); scene.add(carRoot);
+{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),r=g.createRadialGradient(32,32,4,32,32,32);r.addColorStop(0,'rgba(0,0,0,0.75)');r.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=r;g.fillRect(0,0,64,64);
+  blobShadow=new THREE.Mesh(new THREE.PlaneGeometry(2.6,5).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2}));blobShadow.position.y=0.04;carRoot.add(blobShadow)}
+
 const fronts=[],spins=[], brakeMat=new THREE.MeshStandardMaterial({color:0x5a0d0d,emissive:0xff2a1a,emissiveIntensity:0.2}), lampMat=new THREE.MeshBasicMaterial({color:0xfff4d6});
 // night: one spotlight stands in for all six lamps (each light costs every pixel it touches); it casts shadows only on HIGH
 const beam=new THREE.SpotLight(0xffefd2,220,170,0.62,0.65,1.15); beam.position.set(0,0.95,2.4); beam.target.position.set(0,-2.5,40); beam.visible=false; carRoot.add(beam,beam.target);
@@ -943,6 +952,7 @@ function numberTexture(plate){   // plate: the white door panel; without it, jus
       for(const k of Object.keys(geo.attributes))if(k!=='position'&&k!=='normal')geo.deleteAttribute(k); if(!geo.attributes.normal)geo.computeVertexNormals();
       if(!parts.has(m))parts.set(m,[]); parts.get(m).push(geo)});
     for(const [m,list] of parts){const o=new THREE.Mesh(mergeGeometries(list),m);o.castShadow=o.receiveShadow=true;body.add(o)}
+    carShadow();
   },undefined,e=>console.warn('car model not loaded, using the built-in one',e));
 }
 const car={x:0,z:0,y:0,h:0,vx:0,vz:0,yawV:0,steer:0,idx:0,d:0,surf:'gravel',vf:0,vr:0,pitch:0,throttle:0,hand:false};
@@ -1256,6 +1266,7 @@ addEventListener('keydown',e=>{
 });
 addEventListener('keyup',e=>keys[e.code]=false);
 addEventListener('blur',()=>{for(const k in keys)keys[k]=false});
+document.addEventListener('visibilitychange',()=>{if(!audio)return;document.hidden?audio.ctx.suspend():audio.ctx.resume()});   // the game stops drawing in a hidden tab, so silence the engine too
 // after the line the car drives itself: brakes firmly and steers along the road until it stops, then stays put
 function pullUp(){
   const t=track, n=t.n, i=t.loop?(car.idx+8)%n:Math.min(car.idx+8,n);
@@ -1315,7 +1326,10 @@ function startStage(code,editor=false){
   if(document.body.classList.contains('busy'))return true;   // already building one
   if(!track||track.code!==code||!track.line){const t=track?.code===code?track:makeTrack(code);if(!t){alert(code.startsWith('E.')?'That track code is broken or the track is too short.':'Bad stage code.');return false}
     // building and planning the racing line take a moment (seconds on a slow laptop): show the notice first, build on the next frames, then start
-    document.body.classList.add('busy');requestAnimationFrame(()=>requestAnimationFrame(()=>{if(track!==t){track=t;buildStage(track)}try{planLine(track)}catch(e){console.warn('racing line failed',e);track.line={t:Infinity}}document.body.classList.remove('busy');startStage(code,editor)}));return true}
+    document.body.classList.add('busy');requestAnimationFrame(()=>requestAnimationFrame(()=>{if(track!==t){track=t;buildStage(track)}try{planLine(track)}catch(e){console.warn('racing line failed',e);track.line={t:Infinity}}
+      // warm-up behind the notice: compile every shader (day/night lights change them) so the first race frame doesn't stutter
+      try{renderer.compile(scene,camera);placeCar(track.start);LITE?renderer.render(scene,camera):composer.render()}catch(e){}
+      document.body.classList.remove('busy');startStage(code,editor)}));return true}
   fromEditor=editor; placeCar(track.start);
   race={code,t:0,pen:0,next:0,splits:[],count:3.2,intro:INTRO,outro:0};
   state='count'; ensureAudio(); mud=0; trauma=0;
@@ -1466,6 +1480,8 @@ track=first||makeTrack(dailyCode()); buildStage(track); placeCar(track.start); s
 if(first)history.replaceState(null,'','?stage='+encodeURIComponent(first.code));
 
 // ---------- main loop ----------
+// HUD: write to the page only when a value changes (every write makes the browser restyle the HUD)
+const hudT=$("#time"), hudV=$("#speed"), hudS=$("#surface"), hudF=$("#fill"), put=(o,v,k="textContent")=>{v=String(v);if(o[k]!==v)o[k]=v};
 let last=performance.now(), acc=0, camH=car.h, orbit=0, fpsN=0, fpsT=0, slow=0, autoDropped=false;
 const prev={x:car.x,y:car.y,z:car.z,h:car.h,pitch:car.pitch};
 const camPos=new THREE.Vector3(), look=new THREE.Vector3();
@@ -1553,11 +1569,9 @@ function frame(now){
   }
   // HUD
   if(race&&state!=='menu'){
-    $('#time').textContent=fmt(race.t+race.pen);
-    $('#speed').firstChild.nodeValue=Math.round(Math.abs(car.vf)*3.6);
-    $('#surface').textContent=SURF[car.surf].name;
+    put(hudT,fmt(race.t+race.pen)); put(hudV.firstChild,Math.round(Math.abs(car.vf)*3.6),'nodeValue'); put(hudS,SURF[car.surf].name);
     drawMap();
-    $('#fill').style.width=clamp((car.idx-track.start)/(track.finish-track.start)*100,0,100)+'%';
+    put(hudF.style,clamp((car.idx-track.start)/(track.finish-track.start)*100,0,100).toFixed(1)+'%','width');
     if(msgTimer>0){msgTimer-=dt;if(msgTimer<=0)$('#msg').textContent=''}
   }
   sky.position.copy(camera.position); if(hills)hills.position.set(camera.position.x,P.y-8,camera.position.z);
