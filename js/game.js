@@ -335,7 +335,8 @@ const MUD=new THREE.Color(0x4a4434), SAND=new THREE.Color(0xe9c99a), REDROCK=new
 const sharedMat=new THREE.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:1});
 function buildStage(tr){
   sun.shadow.needsUpdate=true;   // new stage: redraw the cached shadow
-  if(stage){scene.remove(stage);stage.traverse(o=>{o.geometry?.dispose();if(o.material&&o.material!==sharedMat)o.material.dispose?.()})}
+  // textures too: a disposed shared one (signs, banners, ground detail) is simply re-uploaded when the next stage uses it
+  if(stage){scene.remove(stage);stage.traverse(o=>{o.geometry?.dispose();if(o.material&&o.material!==sharedMat){if(o.material.map?.isTexture)o.material.map.dispose();o.material.dispose?.()}})}
   stage=new THREE.Group(); scene.add(stage); obstacles=new Map(); clearSkids();
   const {biome,n,px,py,pz,tx,tz,surf,heightAt}=tr, r=rngFrom(tr.code+'/look');
   // night: a dim blue moon with no shadows to draw (which pays for the headlight), stars, and a shorter, darker view that also draws less
@@ -1084,7 +1085,6 @@ function lineOffsets(tr,right,left){
 // The speed: a computer driver laps the stage with the game's own physics (the same step, 120 times a second), steering at a point on the
 // line ahead and braking for the bends it sees coming. How hard it dares to corner is tuned lap by lap: the fastest lap that never leaves
 // the road wins. That lap sets the medal times, and what the driver did there colours the line: green flat out, amber lift, red brake.
-let lineMesh=null, showLine=store.get('line')!=='0';
 function planLine(tr){
   const {n,px,pz,tx,tz,py,surf}=tr, N=n+1, o=tr.lineO, I=i=>tr.loop?(i%n+n)%n:clamp(i,0,n), H=1/120;
   const x=new Float32Array(N), z=new Float32Array(N), ds=new Float32Array(N), k=new Float32Array(N);
@@ -1100,34 +1100,19 @@ function planLine(tr){
     const dx=x[j]-car.x, dz=z[j]-car.z, a=Math.atan2(dx,dz)-(sp>3?Math.atan2(car.vx,car.vz):car.h);   // aim the direction of travel, not the nose
     const w=2*sp*Math.sin(a)/Math.max(Math.hypot(dx,dz),1), most=(2.7+1.2*clamp(1-f/20,0,1))*Math.min(1,f/4)/(1+f*0.02), e=v[I(car.idx+1)]-car.vf;   // turn rate wanted, and the most the steering gives (as in step)
     return {steer:clamp(w/Math.max(most,0.05),-1,1),throttle:e>0?1:clamp(1+e/2,0,1),brake:e<-2?clamp(-e/2-1,0,1):0,hand:false}};
-  const lap=(v,rec)=>{placeCar(tr.start); let t=0; const most=20+(tr.finish-tr.start)*STEP/5;
+  const lap=v=>{placeCar(tr.start); let t=0; const most=20+(tr.finish-tr.start)*STEP/5;
     while(car.idx<tr.finish){const inp=drive(v); step(H,inp); t+=H;
-      if(car.surf==='off'||t>most)return Infinity;   // left the road (or got stuck): not a lap that counts
-      if(rec){const i=car.idx; rec.thr[i]=Math.min(rec.thr[i],inp.throttle); rec.brk[i]=Math.max(rec.brk[i],inp.brake)}}
+      if(car.surf==='off'||t>most)return Infinity;}   // left the road (or got stuck): not a lap that counts
     return t};
   // the trees are left out: they change with the graphics setting, and the medal times must not
   const keep={...car}, was=state, obs=obstacles; state='plan'; obstacles=new Map(); let best={t:Infinity,A:12};
-  const rec={thr:new Float32Array(N).fill(1),brk:new Float32Array(N)};
   try{
     const run=A=>{const v=plan(A),t=lap(v);if(t<best.t)best={t,A,v}};
     for(const A of[8,11,15,20,26,34,44,58,75])run(A);
     for(let q=0.12;q>0.02;q/=2){const A=best.A;run(A*(1-q));run(A*(1+q))}   // home in on the best
-    if(best.v)lap(best.v,rec);
   }finally{Object.assign(car,keep);state=was;obstacles=obs}
   if(best.t<Infinity){const r=f=>Math.ceil(best.t*f*10)/10; tr.medals=[['GOLD',r(1.1)],['SILVER',r(1.22)],['BRONZE',r(1.38)]]}
   tr.line={x,z,t:best.t,A:best.A};
-  // the line on the road: a soft-edged ribbon just above the surface, coloured by what the driver did there
-  const G=new THREE.Color(0x4fd18b), Y=new THREE.Color(0xf2c230), R=new THREE.Color(0xff5a4a), c=new THREE.Color(), lift=tr.liftAt??(()=>0.08);
-  const u=new Float32Array(N); for(let i=0;i<N;i++){let s=0;for(let d=-3;d<=3;d++){const j=I(i+d);s+=rec.brk[j]>0?1+rec.brk[j]:1-rec.thr[j]}u[i]=s/7}   // 0 flat out, 1 lifting, 2 braking
-  const P=[],C=[],ix=[];
-  for(let i=0;i<N;i++){
-    c.copy(G).lerp(Y,clamp(u[i]*2,0,1)).lerp(R,clamp(u[i]-0.5,0,1));
-    for(const [d,al] of[[-0.6,0],[-0.25,0.9],[0.25,0.9],[0.6,0]]){const q=o[i]+d;P.push(px[i]+tz[i]*q,py[i]+lift(q)+0.03,pz[i]-tx[i]*q);C.push(c.r,c.g,c.b,al)}
-    if(i<n)for(const q of[0,1,2]){const v=i*4+q;ix.push(v,v+4,v+1,v+1,v+4,v+5)}}
-  const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(P,3)); g.setAttribute('color',new THREE.Float32BufferAttribute(C,4)); g.setIndex(ix);
-  lineMesh=new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}));
-  lineMesh.visible=false; lineMesh.material.opacity=tr.night?0.7:1; stage.add(lineMesh);
-  lineMesh.onBeforeRender=(r,s,c,g,m)=>g.setDrawRange(0,m===lineMesh.material?Infinity:0);   // HIGH's contact shading redraws the scene with its own material, which gave the flat ribbon a dark outline: skip it there
 }
 
 // ---------- dust ----------
@@ -1276,7 +1261,6 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyF'){$('#fps').hidden^=1;store.set('fps',$('#fps').hidden?'0':'1')}
   if(e.code==='KeyQ'){setQuality({high:'low',low:'lite',lite:'minimum',minimum:'high'}[quality]);say('Graphics '+quality.toUpperCase(),1.5)}
   if(e.code==='KeyM'){muted=!muted;store.set('muted',muted?'1':'0')}
-  if(e.code==='KeyL'){showLine=!showLine;store.set('line',showLine?'1':'0');if(state==='race'||state==='count')say('Racing line '+(showLine?'on':'off'),1.2)}
   if(e.code==='Escape'&&state!=='menu'&&state!=='editor')(track?.custom&&fromEditor?openEditor:showMenu)();
   if(state==='editor'&&(e.ctrlKey||e.metaKey)&&e.code==='KeyZ'){ed.pts.pop();saveDraft();drawEditor()}
 });
@@ -1401,7 +1385,7 @@ $('#retry').onclick=()=>startStage(race.code,fromEditor);
 $('#toMenu').onclick=showMenu;
 // settings screen: each row is a row of buttons; the lit one is the current value, and every choice is saved
 const SET={quality:{get:()=>quality,set:v=>setQuality(v)}, cam:{get:()=>String(camMode),set:v=>{camMode=+v;store.set('cam',v)}},
-  sound:{get:()=>muted?'0':'1',set:v=>{muted=v==='0';store.set('muted',muted?'1':'0')}}, line:{get:()=>showLine?'1':'0',set:v=>{showLine=v==='1';store.set('line',v)}}, fps:{get:()=>$('#fps').hidden?'0':'1',set:v=>{$('#fps').hidden=v==='0';store.set('fps',v)}}};
+  sound:{get:()=>muted?'0':'1',set:v=>{muted=v==='0';store.set('muted',muted?'1':'0')}}, fps:{get:()=>$('#fps').hidden?'0':'1',set:v=>{$('#fps').hidden=v==='0';store.set('fps',v)}}};
 const drawSettings=()=>{for(const g of document.querySelectorAll('.seg'))for(const b of g.children)b.classList.toggle('on',b.dataset.v===SET[g.dataset.set].get())};
 for(const g of document.querySelectorAll('.seg'))g.onclick=e=>{const v=e.target.dataset?.v;if(v!=null){SET[g.dataset.set].set(v);drawSettings()}};
 $('#openSettings').onclick=()=>{$('#menu').classList.remove('on');$('#settings').classList.add('on');drawSettings()};
@@ -1498,7 +1482,7 @@ if(first)history.replaceState(null,'','?stage='+encodeURIComponent(first.code));
 // ---------- main loop ----------
 // HUD: write to the page only when a value changes (every write makes the browser restyle the HUD)
 const hudT=$("#time"), hudV=$("#speed"), hudS=$("#surface"), hudF=$("#fill"), put=(o,v,k="textContent")=>{v=String(v);if(o[k]!==v)o[k]=v};
-let last=performance.now(), acc=0, camH=car.h, orbit=0, fpsN=0, fpsT=0, slow=0, autoDropped=false;
+let last=performance.now(), acc=0, camH=car.h, orbit=0, fpsN=0, fpsT=0, fpsT2=0, slow=0, autoDropped=false;
 const prev={x:car.x,y:car.y,z:car.z,h:car.h,pitch:car.pitch};
 const camPos=new THREE.Vector3(), look=new THREE.Vector3();
 camera.position.set(car.x,car.y+20,car.z-20);
@@ -1506,10 +1490,12 @@ function frame(now){
   // time comes from one clock: the frame timestamp can run on a different clock from performance.now (backwards, in some tabs)
   const t=performance.now(), raw=(t-last)/1000, dt=clamp(raw,0,0.05); last=t;
   if(state==='editor')return;
-  fpsN++; fpsT+=clamp(raw,0,1);   // real time, so the counter can show below 20 FPS
-  if(fpsT>=0.5){const fps=fpsN/fpsT;$('#fps').textContent=Math.round(fps)+' FPS · '+quality.toUpperCase();fpsN=fpsT=0;
+  fpsN++; fpsT+=clamp(raw,0,1); fpsT2+=clamp(raw,0,1)**2;   // real time, so the counter can show below 20 FPS
+  if(fpsT>=0.5){const fps=fpsN/fpsT, mean=fpsT/fpsN, jit=Math.sqrt(Math.max(0,fpsT2/fpsN-mean*mean));
+    // battery saver caps Chrome at 30 (or 20) FPS with very even frames; a struggling computer gives uneven ones. Only the second counts as slow
+    const capped=jit<0.003&&[1/30,1/20].some(c=>Math.abs(mean-c)<0.0025);$('#fps').textContent=Math.round(fps)+' FPS · '+quality.toUpperCase();fpsN=fpsT=fpsT2=0;
     // if the computer can't keep up while racing, drop to low quality once rather than stutter
-    slow=state==='race'&&fps<40?slow+1:0; if(slow>=6&&quality==='high'&&!autoDropped){autoDropped=true;setQuality('low');say('Graphics set to LOW for smoothness · Q to change',3)}
+    slow=state==='race'&&fps<40&&!capped?slow+1:0; if(slow>=6&&quality==='high'&&!autoDropped){autoDropped=true;setQuality('low');say('Graphics set to LOW for smoothness · Q to change',3)}
     else if(slow>=10&&(quality==='low'||quality==='lite')&&fps<30&&!autoDropped2){autoDropped2=true;say('Still slow: '+(LITE?'MINIMUM':'LITE')+' graphics from the next menu',4)}}
   const inp=readInput(), H=1/120;
   windU.value=now/1000; animateCrowd(now/1000); animateBirds(now/1000); animateSnow(now/1000); speedBlur.uniforms.uStr.value=state==='race'?clamp((Math.hypot(car.vx,car.vz)-14)/30,0,1)*0.022:0;
@@ -1591,7 +1577,6 @@ function frame(now){
     if(msgTimer>0){msgTimer-=dt;if(msgTimer<=0)$('#msg').textContent=''}
   }
   sky.position.copy(camera.position); if(hills)hills.position.set(camera.position.x,P.y-8,camera.position.z);
-  if(lineMesh)lineMesh.visible=showLine&&(state==='count'||state==='race');
   if(ULTRA&&fpsN===1)liteMats();   // also catches anything added after the stage was built
   if(LITE)renderer.render(scene,camera); else composer.render();   // LITE draws straight to the screen: no full-screen effect passes
 }
