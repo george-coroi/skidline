@@ -11,6 +11,14 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 // the race number, signs and banners are drawn with the web font, so wait for it (but never more than 1.5 s)
 await Promise.race([document.fonts.ready.then(()=>document.fonts.load('900 80px Archivo')),new Promise(r=>setTimeout(r,1500))]).catch(()=>{});
 
+// sun haze: looking towards the sun, the fog takes on the sky's warm glow, so distant hills and trees sit in the same light as the sky
+// (a few extra lines in three.js's own fog code, so every material gets it; sun direction as in the sky shader and placeSun)
+THREE.ShaderChunk.fog_pars_vertex+='\n#ifdef USE_FOG\nvarying vec3 vFogDir;\n#endif';
+THREE.ShaderChunk.fog_vertex+='\n#ifdef USE_FOG\nvFogDir=(vec4(mvPosition.xyz,0.0)*viewMatrix).xyz;\n#endif';
+THREE.ShaderChunk.fog_pars_fragment+='\n#ifdef USE_FOG\nvarying vec3 vFogDir;\n#endif';
+THREE.ShaderChunk.fog_fragment=THREE.ShaderChunk.fog_fragment.replace('gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );',
+  'float sunHz=pow(max(dot(normalize(vFogDir),normalize(vec3(-70.,52.,62.))),0.),4.)*0.7;\n\tgl_FragColor.rgb = mix( gl_FragColor.rgb, mix(fogColor,fogColor*vec3(1.22,1.06,0.86)+vec3(0.04,0.02,0.),sunHz), fogFactor );');
+
 const $ = s => document.querySelector(s);
 const W = 6.5, STEP = 2;           // road half-width, metres between road samples
 const SURF = {
