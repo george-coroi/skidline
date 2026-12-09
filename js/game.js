@@ -174,8 +174,8 @@ function minGap(p){
 const firstQuality=()=>{try{const g=document.createElement('canvas').getContext('webgl'),e=g?.getExtension('WEBGL_debug_renderer_info'),r=e?g.getParameter(e.UNMASKED_RENDERER_WEBGL):'';g?.getExtension('WEBGL_lose_context')?.loseContext();
   if(/SwiftShader|llvmpipe|Basic Render/i.test(r))return 'minimum';   // no graphics chip in use: the processor draws everything, so start on the lightest setting
   return (/Intel(?!.*Arc)|Radeon(\(TM\))? Graphics|Vega/i.test(r)||(navigator.hardwareConcurrency||8)<=4)?'lite':'high'}catch{return 'high'}};
-let quality=new URLSearchParams(location.search).get('gfx')||store.get('quality')||firstQuality(); if(quality==='ultra')quality='minimum';   // old name
-const ULTRA=quality==='minimum', LITE=ULTRA||quality==='lite';   // ULTRA: LITE plus no shadows or smoothing, simple lighting, lower resolution, shorter view, fewer plants (the first LITE, kept just in case)
+let quality=new URLSearchParams(location.search).get('gfx')||store.get('quality')||firstQuality();
+const ULTRA=quality==='minimum', LITE=ULTRA||quality==='lite', isHi=()=>quality==='high'||quality==='ultra';   // the ULTRA name means MINIMUM inside the code (history); the ULTRA setting is quality==='ultra'   // ULTRA: LITE plus no shadows or smoothing, simple lighting, lower resolution, shorter view, fewer plants (the first LITE, kept just in case)
 const renderer=new THREE.WebGLRenderer({antialias:!ULTRA,powerPreference:'high-performance'});
 renderer.setPixelRatio(ULTRA?0.7:LITE?1:Math.min(devicePixelRatio,1.5)); renderer.setSize(innerWidth,innerHeight);   // 2x pixel ratio was the biggest GPU cost
 renderer.shadowMap.enabled=!ULTRA; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
@@ -247,7 +247,7 @@ function makeHills(biome,r,horizon,night){
   hillH.length=0;
 }
 const hillH=[];
-sun.castShadow=true; const SHADOW_RES=LITE?1024:2048; sun.shadow.mapSize.set(SHADOW_RES,SHADOW_RES); sun.shadow.bias=-0.0002; sun.shadow.normalBias=0.06;   // normalBias stops striped "shadow acne"
+sun.castShadow=true; const SHADOW_RES=LITE?1024:quality==='ultra'?4096:2048; sun.shadow.mapSize.set(SHADOW_RES,SHADOW_RES); sun.shadow.bias=-0.0002; sun.shadow.normalBias=0.06;   // normalBias stops striped "shadow acne"
 const SHADOW_HALF=LITE?55:90; Object.assign(sun.shadow.camera,{left:-SHADOW_HALF,right:SHADOW_HALF,top:SHADOW_HALF,bottom:-SHADOW_HALF,near:10,far:320});   // LITE: a smaller box near the car at about the same sharpness, half the shadow drawing
 const sunDir=new THREE.Vector3(-70,52,62).normalize(), sunX=new THREE.Vector3().crossVectors(new THREE.Vector3(0,1,0),sunDir).normalize(), sunY=new THREE.Vector3().crossVectors(sunDir,sunX), sunC=new THREE.Vector3();
 // below HIGH the sun's shadow is drawn once and reused until the car has moved ~15 m (the car itself gets a soft blob instead)
@@ -279,12 +279,12 @@ const grade=new ShaderPass({uniforms:{tDiffuse:{value:null},uSat:{value:LOOK.sat
   'c+=(vec3(.03,.012,-.025)*l+vec3(-.01,.004,.02)*(1.-l))*uWarm;vec2 q=vUv-.5;c*=1.-dot(q,q)*uVig;gl_FragColor=vec4(clamp(c,0.,1.),1.);}'}); composer.addPass(grade);
 if(LITE)composer.setSize(1,1);   // LITE/MINIMUM never use the effects: keep their buffers tiny (built-in graphics take this memory from the computer's RAM)
 let blobShadow=null;
-function carShadow(){if(!blobShadow)return;const hi=quality==='high';carRoot.traverse(o=>{if(o.isMesh&&o!==blobShadow)o.castShadow=hi});blobShadow.visible=!hi;sun.shadow.autoUpdate=hi;sun.shadow.needsUpdate=true}
-function setQuality(q){store.set('quality',q);if(q!==quality&&(LITE||q==='lite'||q==='minimum')){const u=new URL(location);u.searchParams.delete('gfx');location.href=u;return}   // LITE changes how the stage is built, so reload
-  quality=q;gtao.enabled=bloom.enabled=q==='high';beam.castShadow=beam.visible&&q==='high';carShadow();applyRes()}
+function carShadow(){if(!blobShadow)return;const hi=isHi();carRoot.traverse(o=>{if(o.isMesh&&o!==blobShadow)o.castShadow=hi});blobShadow.visible=!hi;sun.shadow.autoUpdate=hi;sun.shadow.needsUpdate=true}
+function setQuality(q){store.set('quality',q);if(q!==quality&&(LITE||q==='lite'||q==='minimum'||q==='ultra'||quality==='ultra')){const u=new URL(location);u.searchParams.delete('gfx');location.href=u;return}   // LITE changes how the stage is built, so reload
+  quality=q;gtao.enabled=bloom.enabled=isHi();beam.castShadow=beam.visible&&isHi();carShadow();applyRes()}
 // dynamic resolution: when racing is slow, draw fewer pixels (down to 60%) and creep back up when there is room; the HUD is not affected
 let resScale=1;
-function applyRes(){renderer.setPixelRatio((ULTRA?0.7:Math.min(devicePixelRatio,quality==='high'?1.5:1))*resScale);resize()}
+function applyRes(){renderer.setPixelRatio((ULTRA?0.7:Math.min(devicePixelRatio,quality==='ultra'?2:quality==='high'?1.5:1))*resScale);resize()}
 // ULTRA: swap the physically based materials for simple Lambert ones (same colours, textures and wind sway); the Color objects are shared so colour changes still apply
 const liteMat=new WeakMap();
 function liteMats(){scene.traverse(o=>{if(!o.material)return;const sw=m=>{if(!m.isMeshStandardMaterial)return m;let l=liteMat.get(m);if(!l){l=new THREE.MeshLambertMaterial();
@@ -333,14 +333,15 @@ function sceneryGeo(name,how){
     for(let i=0;i<p.count;i++){if(how==='up')v.set(0,1,0);else v.fromBufferAttribute(p,i).sub(ctr).multiply(w.set(1,0.7,1)).normalize().add(w.fromBufferAttribute(n,i)).normalize();n.setXYZ(i,v.x,v.y,v.z)}}
   return g;
 }
-let stage=null, track=null, obstacles=new Map();
+const LOD_D=quality==='ultra'?320:180;   // metres from the car (not the camera: the intro camera starts far off, and the cached shadow must still get the near trees)
+let stage=null, track=null, obstacles=new Map(), fogTiles=[], lodPairs=[];   // fogTiles: scenery tiles skipped when wholly inside the fog (they'd draw as pure fog colour)
 const MUD=new THREE.Color(0x4a4434), SAND=new THREE.Color(0xe9c99a), REDROCK=new THREE.Color(0x9a4a2a);   // Canyon ground: pale sand and deep red sandstone
 const sharedMat=new THREE.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:1});
 function buildStage(tr){
   sun.shadow.needsUpdate=true;   // new stage: redraw the cached shadow
   // textures too: a disposed shared one (signs, banners, ground detail) is simply re-uploaded when the next stage uses it
   if(stage){scene.remove(stage);stage.traverse(o=>{o.geometry?.dispose();if(o.material&&o.material!==sharedMat){if(o.material.map?.isTexture)o.material.map.dispose();o.material.dispose?.()}})}
-  stage=new THREE.Group(); scene.add(stage); obstacles=new Map(); clearSkids();
+  stage=new THREE.Group(); scene.add(stage); obstacles=new Map(); fogTiles=[]; lodPairs=[]; clearSkids();
   const {biome,n,px,py,pz,tx,tz,surf,heightAt}=tr, r=rngFrom(tr.code+'/look');
   // night: a dim blue moon with no shadows to draw (which pays for the headlight), stars, and a shorter, darker view that also draws less
   const night=tr.night, horizon=night?new THREE.Color(biome.sky).multiplyScalar(0.14).lerp(new THREE.Color(0x101a30),0.6):new THREE.Color(biome.sky).lerp(GOLD,LOOK.gold);
@@ -349,7 +350,7 @@ function buildStage(tr){
   camera.far=night?420:ULTRA?520:LITE?800:1200; camera.updateProjectionMatrix(); sky.scale.setScalar(night?0.4:ULTRA?0.5:LITE?0.75:1);   // sky and hills stay inside the view
   skyMat.uniforms.top.value.set(night?0x03081a:biome.top); if(LOOK.top&&!night)skyMat.uniforms.top.value.lerp(new THREE.Color(LOOK.top[0]),LOOK.top[1]); skyMat.uniforms.glow.value.set(night?0x7d93c9:LOOK.sun); skyMat.uniforms.bottom.value.copy(horizon); skyMat.uniforms.uNight.value=night?1:0; makeHills(biome,r,horizon,night);
   sun.color.set(night?0x8fa6e0:LOOK.sun); sun.intensity=night?1.5:LOOK.si; sun.castShadow=!night; if(ULTRA){hemi.intensity=night?0.35:LOOK.hemi+0.7;amb.intensity=night?0.1:0.6}
-  beam.visible=night; beam.castShadow=night&&quality==='high'; lampMat.color.set(0xfff4d6).multiplyScalar(night?2.2:1); dustMat.color.setScalar(night?0.3:1); birds.visible=!night;
+  beam.visible=night; beam.castShadow=night&&isHi(); lampMat.color.set(0xfff4d6).multiplyScalar(night?2.2:1); dustMat.color.setScalar(night?0.3:1); birds.visible=!night;
   grade.uniforms.uLift.value=night?0:LOOK.lift; grade.uniforms.uVig.value=night?0.5:LOOK.vig; bloom.threshold=night?0.75:0.95; bloom.strength=night?0.45:0.22;   // lamps glow (HIGH)
   hemi.groundColor.set(biome.low).multiplyScalar(night?0.15:1); updateEnvironment(); renderer.toneMappingExposure=night?1.25:(biome.name==='Alpine'?0.98:1.18)*LOOK.exp; snowOn=AIR[biome.name];   // snow is bright already: less exposure keeps its shading instead of clipping to white
   const ground=new THREE.Color(biome.ground), lowC=new THREE.Color(biome.low), hiC=new THREE.Color(biome.hi), rockC=new THREE.Color(biome.rock), tmpCol=new THREE.Color(), dryC=hiC.clone().lerp(new THREE.Color(0xb9a46a),0.55);
@@ -519,10 +520,10 @@ function buildStage(tr){
   };
   const dummy=new THREE.Object3D();
   // instances can carry their own colour (t.c), which gives each tree and tuft a slightly different shade
-  const one=(geo,material,list,cast)=>{const m=new THREE.InstancedMesh(geo,material,list.length);m.castShadow=cast;m.receiveShadow=true;list.forEach((t,i)=>{dummy.position.set(t.x,t.y,t.z);dummy.rotation.set(t.rx||0,t.ry,0);dummy.scale.set(t.sx??t.s,t.sy??t.s,t.sz??t.s);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);if(t.c)m.setColorAt(i,t.c)});stage.add(m);return m};
+  const one=(geo,material,list,cast)=>{const m=new THREE.InstancedMesh(geo,material,list.length);m.castShadow=cast;m.receiveShadow=true;list.forEach((t,i)=>{dummy.position.set(t.x,t.y,t.z);dummy.rotation.set(t.rx||0,t.ry,0);dummy.scale.set(t.sx??t.s,t.sy??t.s,t.sz??t.s);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);if(t.c)m.setColorAt(i,t.c)});m.computeBoundingSphere();fogTiles.push(m);stage.add(m);return m};
   // big lists are split into 200 m tiles, each a mesh with its own bounds, so the renderer skips tiles that are off screen or outside the
-  // shadow box (one mesh for the whole stage is never skipped). Small lists (the crowd, which is animated by index) stay one mesh
-  const instanced=(geo,material,list,cast=true)=>{if(!list.length||!geo)return null;if(list.length<=400)return one(geo,material,list,cast);
+  // shadow box (one mesh for the whole stage is never skipped). Tiny lists, and the crowd (animated by index, whole=true), stay one mesh
+  const instanced=(geo,material,list,cast=true,whole=false)=>{if(!list.length||!geo)return null;if(whole||list.length<=30)return one(geo,material,list,cast);
     const tiles=new Map();for(const t of list){const k=Math.floor(t.x/200)+','+Math.floor(t.z/200);if(!tiles.has(k))tiles.set(k,[]);tiles.get(k).push(t)}
     for(const l of tiles.values())one(geo,material,l,cast);return null};
   const shade=(hex,amt)=>new THREE.Color(hex).offsetHSL((r()-0.5)*0.04,(r()-0.5)*0.1,(r()-0.5)*amt);
@@ -571,7 +572,7 @@ function buildStage(tr){
   instanced(new THREE.BoxGeometry(1.1,1,1.1).translate(0,0.5,0),mat(0x8d8a84),pillars);
   // people: dark trousers and a jacket (vertex colours keep the legs dark while the instance colour paints the jacket), and a head
   const person=sceneryGeo('Person')??mergeGeometries([tintGeo(new RoundedBoxGeometry(0.4,0.8,0.26,2,0.07).translate(0,0.4,0),0.16),tintGeo(new RoundedBoxGeometry(0.56,0.62,0.34,2,0.12).translate(0,1.08,0),1)]);
-  crowd={bodies,heads,bm:instanced(person,new THREE.MeshStandardMaterial({name:'crowd',vertexColors:true,roughness:0.85}),bodies),hm:instanced(sceneryGeo('Head')??new THREE.SphereGeometry(0.15,14,10).translate(0,1.55,0),mat(0xffffff),heads)};
+  crowd={bodies,heads,bm:instanced(person,new THREE.MeshStandardMaterial({name:'crowd',vertexColors:true,roughness:0.85}),bodies,true,true),hm:instanced(sceneryGeo('Head')??new THREE.SphereGeometry(0.15,14,10).translate(0,1.55,0),mat(0xffffff),heads,true,true)};
   // they hop when the car is near, so never let the renderer skip them on stale bounds
   for(const m of[crowd.bm,crowd.hm])if(m)m.frustumCulled=false;
 
@@ -610,7 +611,11 @@ function buildStage(tr){
   const blobCrown=(r0,y,seed)=>organic(new THREE.IcosahedronGeometry(r0,3),0.12,seed).translate(0,y,0);
   const B=n=>sceneryGeo(n+'Leaves','soft'), T=n=>sceneryGeo(n+'Trunk');
   // trees more than 40 m from the road use the lighter Lo models from Blender: they're small on screen, and it frees the budget for detail up close
-  const isFar=t=>LITE||quality==='low'||ds[gIdx(t.x,t.z)]>40, lod=(near,far,farthest,m,list,cast)=>{instanced(near,m,list.filter(t=>!isFar(t)),cast);instanced(far??near,m,list.filter(t=>isFar(t)&&!t.far),cast);if(farthest!==false)instanced(farthest??far??near,m,list.filter(t=>t.far),false)};
+  // roadside trees: each 200 m tile is built twice, with the low model and the distant one; past LOD_D the distant one is drawn (no shadows needed there)
+  const lodTiles=(geo,farGeo,m,list,cast)=>{if(!farGeo||list.length<=30){instanced(geo,m,list,cast);return}
+    const tiles=new Map();for(const t of list){const k=Math.floor(t.x/200)+','+Math.floor(t.z/200);if(!tiles.has(k))tiles.set(k,[]);tiles.get(k).push(t)}
+    for(const l of tiles.values())lodPairs.push([one(geo,m,l,cast),one(farGeo,m,l,false)])};
+  const isFar=t=>LITE||quality==='low'||ds[gIdx(t.x,t.z)]>40, lod=(near,far,farthest,m,list,cast)=>{instanced(near,m,list.filter(t=>!isFar(t)),cast);lodTiles(far??near,farthest||null,m,list.filter(t=>isFar(t)&&!t.far),cast);if(farthest!==false)instanced(farthest??far??near,m,list.filter(t=>t.far),false)};
   // far pines and spruces skip the trunk: their branches reach the ground
   const TL=(n,bare)=>[T(n),sceneryGeo(n+'TrunkLo'),bare?false:null], BL=n=>[B(n),sceneryGeo(n+'LeavesLo','soft'),sceneryGeo(n+'LeavesFar','soft')];
   if(biome.blob){
@@ -646,9 +651,9 @@ function buildStage(tr){
   }
   if(biome.tuft){   // grass tufts along the verges: cheap detail that makes the road edge read at speed
     const tuft=mergeGeometries([0,1,2,3,4].map(k=>new THREE.ConeGeometry(0.06,0.7+(k%2)*0.3,4).rotateZ((k-2)*0.28).translate((k-2)*0.1,0.4,(k%2-0.5)*0.12)));
-    const tufts=place(ULTRA?700:LITE?2000:scenery?(quality==='high'?5000:3000):3600,W+1.2,26,(x,y,z)=>({x,y:y+0.1,z,s:0.6+r()*0.9,ry:r()*6.3,c:(biome.blob?new THREE.Color(biome.tuft).lerp(SAND,0.25):groundAt(x,z)).multiplyScalar(1.05+r()*0.3).offsetHSL(0.012,0.05,0)}));
+    const tufts=place(ULTRA?700:LITE?2000:scenery?(quality==='ultra'?8000:isHi()?5000:3000):3600,W+1.2,26,(x,y,z)=>({x,y:y+0.1,z,s:0.6+r()*0.9,ry:r()*6.3,c:(biome.blob?new THREE.Color(biome.tuft).lerp(SAND,0.25):groundAt(x,z)).multiplyScalar(1.05+r()*0.3).offsetHSL(0.012,0.05,0)}));
     // tufts growing right up to and just over the road edge, so the road doesn't end in one clean line
-    if(scenery)for(let j=EX;j<=EX+n;j++){if(bridge[j]||r()>(ULTRA?0.12:LITE?0.3:quality==='high'?0.9:0.45))continue;
+    if(scenery)for(let j=EX;j<=EX+n;j++){if(bridge[j]||r()>(ULTRA?0.12:LITE?0.3:isHi()?0.9:0.45))continue;
       const sd=r()<0.5?-1:1, o=sd*Math.min(W-0.4+r()*1.6,lim[sd>0?1:0][j]-0.2), f=(r()-0.5)*STEP, x=ex[j]+etz[j]*o+etx[j]*f, z=ez[j]-etx[j]*o+etz[j]*f;
       tufts.push({x,y:ey[j]+liftAt(o)+0.05,z,s:0.35+r()*0.4,ry:r()*6.3,c:(biome.blob?new THREE.Color(biome.tuft).lerp(SAND,0.25):groundAt(x,z)).multiplyScalar(1.05+r()*0.3).offsetHSL(0.012,0.05,0)})}
     for(const p of ponds)for(let q=0;q<70;q++){const a=r()*6.3,d=p.r*(0.92+r()*0.25),x=p.x+Math.cos(a)*d,z=p.z+Math.sin(a)*d,s=0.9+r()*0.6;   // reeds round the water
@@ -659,7 +664,7 @@ function buildStage(tr){
     const treeC=new THREE.Color(biome.blob?0x9aa77a:biome.tree), bushes=place(260,W+7,70,(x,y,z)=>{const s=0.55+r()*0.8;return{x,y:groundY(x,z,0.9*s)-0.15,z,s,sy:s*(0.6+r()*0.2),ry:r()*6.3,c:groundAt(x,z).lerp(treeC,0.55).multiplyScalar(1.05+r()*0.3)}});
     instanced(sceneryGeo(LITE||quality==='low'?'BushLo':'Bush','soft')??shadeByHeight(organic(new THREE.IcosahedronGeometry(1.1,2),0.16,21),-0.6,0.9,0.55),leaf(0.02),bushes);
   } else if(scenery){   // Alpine: sparse dry grass poking up through the snow, so the white verge still reads at speed
-    const straw=new THREE.Color(0xa8986a), stalks=place(ULTRA?300:LITE?700:quality==='high'?1400:900,W+1.5,30,(x,y,z)=>({x,y:y+0.02,z,s:0.4+r()*0.45,ry:r()*6.3,c:straw.clone().multiplyScalar(0.8+r()*0.4)}));
+    const straw=new THREE.Color(0xa8986a), stalks=place(ULTRA?300:LITE?700:quality==='ultra'?2200:isHi()?1400:900,W+1.5,30,(x,y,z)=>({x,y:y+0.02,z,s:0.4+r()*0.45,ry:r()*6.3,c:straw.clone().multiplyScalar(0.8+r()*0.4)}));
     instanced(sceneryGeo('Grass','up'),windy(new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.9,side:THREE.DoubleSide}),0.18,0.1),stalks,false);
   }
   trees.forEach(t=>solid(t.x,t.z,(t.kind&&!biome.blob?0.3:0.55)*t.s));
@@ -714,7 +719,7 @@ function buildStage(tr){
     instanced(bare?sceneryGeo('Rock'):rockGeo,rockMat,crags.filter((t,i)=>i%2===0)); instanced(bare?sceneryGeo('Rock2'):rock2,rockMat,crags.filter((t,i)=>i%2===1)); crags.forEach(t=>solid(t.x,t.z,0.85*t.s))}
   // loose stones thrown to the edges of gravel roads, so the edge isn't one clean line; too small to hit
   if(rockGeo){const pebbles=[],gravelC=new THREE.Color(SURF.gravel.col).lerp(stoneC,0.8);
-    for(let j=EX;j<=EX+n;j++){if(surf[j-EX]!=='gravel'||bridge[j]||r()>(ULTRA?0.1:LITE?0.3:quality==='high'?0.7:0.3))continue;
+    for(let j=EX;j<=EX+n;j++){if(surf[j-EX]!=='gravel'||bridge[j]||r()>(ULTRA?0.1:LITE?0.3:isHi()?0.7:0.3))continue;
       const sd=r()<0.5?-1:1, o=sd*Math.min(W-0.5+r()*2,lim[sd>0?1:0][j]-0.2), f=(r()-0.5)*STEP, s=0.12+r()*r()*0.32;
       pebbles.push({x:ex[j]+etz[j]*o+etx[j]*f,y:ey[j]+liftAt(o)-s*0.2,z:ez[j]-etx[j]*o+etz[j]*f,s,sy:s*0.6,ry:r()*6.3,c:gravelC.clone().multiplyScalar(0.55+r()*0.6)})}
     instanced(pebbleGeo,new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:0.9}),pebbles,false)}
@@ -1263,7 +1268,7 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyR'&&state==='race')resetCar();
   if(e.code==='KeyC'){camMode^=1;store.set('cam',camMode)}
   if(e.code==='KeyF'){$('#fps').hidden^=1;store.set('fps',$('#fps').hidden?'0':'1')}
-  if(e.code==='KeyQ'){setQuality({high:'low',low:'lite',lite:'minimum',minimum:'high'}[quality]);say('Graphics '+quality.toUpperCase(),1.5)}
+  if(e.code==='KeyQ'){setQuality({ultra:'high',high:'low',low:'lite',lite:'minimum',minimum:'high'}[quality]);say('Graphics '+quality.toUpperCase(),1.5)}
   if(e.code==='KeyM'){muted=!muted;store.set('muted',muted?'1':'0')}
   if(e.code==='Escape'&&state!=='menu'&&state!=='editor')(track?.custom&&fromEditor?openEditor:showMenu)();
   if(state==='editor'&&(e.ctrlKey||e.metaKey)&&e.code==='KeyZ'){ed.pts.pop();saveDraft();drawEditor()}
@@ -1583,6 +1588,8 @@ function frame(now){
   }
   sky.position.copy(camera.position); if(hills)hills.position.set(camera.position.x,P.y-8,camera.position.z);
   if(ULTRA&&fpsN===1)liteMats();   // also catches anything added after the stage was built
+  for(const m of fogTiles)m.visible=camera.position.distanceTo(m.boundingSphere.center)-m.boundingSphere.radius<(scene.fog?.far??1e9);
+  for(const [a,b] of lodPairs){const near=carRoot.position.distanceTo(a.boundingSphere.center)-a.boundingSphere.radius<LOD_D;a.visible&&=near;b.visible&&=!near}
   if(LITE)renderer.render(scene,camera); else composer.render();   // LITE draws straight to the screen: no full-screen effect passes
 }
 renderer.setAnimationLoop(frame);
