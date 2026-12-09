@@ -315,13 +315,16 @@ function shadeByHeight(geo,y0,y1,dark=0.55){geo=geo.index?geo:geo;const p=geo.at
 // the version tag on this script's link (index.html) is passed to the models too, so a new release never mixes with cached old files
 const VER=new URL(import.meta.url).search;
 // trees and grass modelled in Blender (tools/build_scenery.py); if the file fails to load, the code-built ones are used
-const scenery=await new GLTFLoader().loadAsync('models/scenery.glb'+VER).catch(e=>{console.warn('scenery models not loaded, using the built-in ones',e);return null});
+const loadGlb=n=>(window.skidPre?.[n]??fetch('models/'+n+'.glb'+VER).then(r=>r.ok?r.arrayBuffer():Promise.reject(Error(r.status)))).then(b=>new GLTFLoader().parseAsync(b,''));
+const scenery=await loadGlb('scenery').catch(e=>{console.warn('scenery models not loaded, using the built-in ones',e);return null});
 // leaf normals point out from the crown (half and half with the real ones), so a tree lights like one soft mass, not a pile of facets; grass normals point up so it blends into the ground
 function sceneryGeo(name,how){
   const m=scenery?.scene.getObjectByName(name); if(!m)return null;
-  const g=new THREE.BufferGeometry(), p=m.geometry.attributes.position, c=m.geometry.attributes.color, col=new Float32Array(p.count*3);
+  const g=new THREE.BufferGeometry(), p0=m.geometry.attributes.position, q=m.userData.q??[0,0,0,1,1,1], p=new THREE.BufferAttribute(new Float32Array(p0.count*3),3), c=m.geometry.attributes.color, col=new Float32Array(p.count*3);
   for(let i=0;i<p.count;i++)for(let k=0;k<3;k++)col[i*3+k]=c.getComponent(i,k);
-  g.setAttribute('position',p.clone()); g.setAttribute('color',new THREE.BufferAttribute(col,3)); g.setIndex(m.geometry.index.clone()); g.computeVertexNormals();
+  // positions are stored as 16-bit numbers to halve the download (tools/slim_glb.mjs --qpos): q = centre and half-size
+  for(let i=0;i<p.count;i++)p.setXYZ(i,q[0]+p0.getX(i)*q[3],q[1]+p0.getY(i)*q[4],q[2]+p0.getZ(i)*q[5]);
+  g.setAttribute('position',p); g.setAttribute('color',new THREE.BufferAttribute(col,3)); g.setIndex(m.geometry.index.clone()); g.computeVertexNormals();
   if(how){g.computeBoundingBox();const ctr=g.boundingBox.getCenter(new THREE.Vector3()),n=g.attributes.normal,v=new THREE.Vector3(),w=new THREE.Vector3();
     for(let i=0;i<p.count;i++){if(how==='up')v.set(0,1,0);else v.fromBufferAttribute(p,i).sub(ctr).multiply(w.set(1,0.7,1)).normalize().add(w.fromBufferAttribute(n,i)).normalize();n.setXYZ(i,v.x,v.y,v.z)}}
   return g;
@@ -944,7 +947,7 @@ function numberTexture(plate){   // plate: the white door panel; without it, jus
   // Its materials are matched by name to the game's own, so the chosen paint colour and the brake lights keep working.
   const keep=new Set([doorMat,roofNum.material,mudMat]), amber=new THREE.MeshBasicMaterial({color:0xffb04a});
   const byName={Paint:paint,Glass:glass,Black:black,White:white,Chrome:chrome,Lamp:lamp,Indicator:amber,Brake:brakeMat,Red:new THREE.MeshStandardMaterial({color:0xb01810,roughness:0.6})};
-  new GLTFLoader().load('models/car.glb'+VER,g=>{
+  loadGlb('car').then(g=>{
     for(const o of [...body.children])if(!keep.has(o.material)){body.remove(o);o.geometry.dispose()}
     // ~130 parts become one mesh per material (about 10), so the car costs ~20 draw calls a frame with its shadow instead of ~260
     g.scene.updateMatrixWorld(true); const parts=new Map();
@@ -953,7 +956,7 @@ function numberTexture(plate){   // plate: the white door panel; without it, jus
       if(!parts.has(m))parts.set(m,[]); parts.get(m).push(geo)});
     for(const [m,list] of parts){const o=new THREE.Mesh(mergeGeometries(list),m);o.castShadow=o.receiveShadow=true;body.add(o)}
     carShadow();
-  },undefined,e=>console.warn('car model not loaded, using the built-in one',e));
+  },e=>console.warn('car model not loaded, using the built-in one',e));
 }
 const car={x:0,z:0,y:0,h:0,vx:0,vz:0,yawV:0,steer:0,idx:0,d:0,surf:'gravel',vf:0,vr:0,pitch:0,throttle:0,hand:false};
 

@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap" rel="stylesheet">
 <link rel="stylesheet" id="css" href="styles/game.css">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 </head>
 <body class="loading">
@@ -76,6 +77,8 @@
 // and its number is put on every file link, so a new release shows on the next load
 const v=await fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():Date.now()).then(t=>String(t).trim()).catch(()=>Date.now());
 document.getElementById('css').href='styles/game.css?v='+v;
+// start the big downloads now, alongside three.js, rather than one after another
+window.skidPre={};for(const n of['scenery','car'])skidPre[n]=fetch('models/'+n+'.glb?v='+v).then(r=>r.ok?r.arrayBuffer():Promise.reject(Error(r.status)));
 import('./js/game.js?v='+v);
 </script>
 </body>
