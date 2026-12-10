@@ -882,7 +882,13 @@ const carRoot=new THREE.Group(), body=new THREE.Group(); carRoot.rotation.order=
 {const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),r=g.createRadialGradient(32,32,4,32,32,32);r.addColorStop(0,'rgba(0,0,0,0.75)');r.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=r;g.fillRect(0,0,64,64);
   blobShadow=new THREE.Mesh(new THREE.PlaneGeometry(2.6,5).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2}));blobShadow.position.y=0.04;carRoot.add(blobShadow)}
 
-const fronts=[],spins=[], brakeMat=new THREE.MeshStandardMaterial({color:0x5a0d0d,emissive:0xff2a1a,emissiveIntensity:0.2}), lampMat=new THREE.MeshBasicMaterial({color:0xfff4d6});
+// car types: each has its own body, wheel layout and handling (top speed, pull, grip; off = drag on grass)
+// track/wheel: wheel x and z positions, ws: wheel size, lift: body height
+const CARS={rally:{name:'Rally',top:1,acc:1,grip:1,off:1,wx:0.84,wz:[1.33,-1.33],ws:0.88,lift:0},
+  buggy:{name:'Buggy',top:0.93,acc:1.18,grip:1.08,off:0.3,wx:0.95,wz:[1.3,-1.25],ws:0.98,lift:0.08},
+  truck:{name:'Truck',top:1.1,acc:0.88,grip:0.9,off:0.6,wx:1.0,wz:[1.6,-1.5],ws:1.12,lift:0.3}};
+let carType=CARS[store.get('car')]?store.get('car'):'rally', setCarType=()=>{}, activeBody=null;
+const fronts=[],spins=[],pivots=[], brakeMat=new THREE.MeshStandardMaterial({color:0x5a0d0d,emissive:0xff2a1a,emissiveIntensity:0.2}), lampMat=new THREE.MeshBasicMaterial({color:0xfff4d6});
 // night: one spotlight stands in for all six lamps (each light costs every pixel it touches); it casts shadows only on HIGH
 const beam=new THREE.SpotLight(0xffefd2,220,170,0.62,0.65,1.15); beam.position.set(0,0.95,2.4); beam.target.position.set(0,-2.5,40); beam.visible=false; carRoot.add(beam,beam.target);
 beam.shadow.mapSize.set(1024,1024); beam.shadow.camera.near=0.5; beam.shadow.camera.far=150; beam.shadow.bias=-0.0004; beam.shadow.normalBias=0.04;
@@ -972,12 +978,32 @@ function numberTexture(plate){   // plate: the white door panel; without it, jus
     const pivot=new THREE.Group(); pivot.position.set(x,0.37,z); carRoot.add(pivot);
     const spin=new THREE.Group(); spin.scale.setScalar(0.88); pivot.add(spin);   // 0.37 m radius: the body sits tall over the wheels, as on the real car
     for(const [g,m] of[[tyre,rubber],[rim,rimMat],[dish,dishMat]]){const w=new THREE.Mesh(g,m);w.castShadow=true;spin.add(w)}
-    spins.push(spin); if(f)fronts.push(pivot);
+    spins.push(spin); pivots.push(pivot); if(f)fronts.push(pivot);
   }
   // the body modelled in Blender (tools/build_car.py) replaces the code-built one once it loads; the code-built body stays if it can't.
   // Its materials are matched by name to the game's own, so the chosen paint colour and the brake lights keep working.
   const keep=new Set([doorMat,roofNum.material,mudMat]), amber=new THREE.MeshBasicMaterial({color:0xffb04a});
   const byName={Paint:paint,Glass:glass,Black:black,White:white,Chrome:chrome,Lamp:lamp,Indicator:amber,Brake:brakeMat,Red:new THREE.MeshStandardMaterial({color:0xb01810,roughness:0.6})};
+  // buggy: an open tube frame in the paint colour over a black floor, engine out back
+  const buggy=new THREE.Group(), truck=new THREE.Group(); carRoot.add(buggy,truck);
+  const tube=(a,b,r=0.045,m=paint,p=buggy)=>{const A=V(...a),B=V(...b),d=B.clone().sub(A),o=new THREE.Mesh(new THREE.CylinderGeometry(r,r,d.length(),8),m);o.position.copy(A).add(B).multiplyScalar(0.5);o.quaternion.setFromUnitVectors(V(0,1,0),d.normalize());o.castShadow=true;p.add(o)};
+  add(rbox(1.3,0.1,3.0,0.04),black,0,0.42,0,buggy); add(rbox(1.2,0.26,0.9,0.1),paint,0,0.6,1.3,buggy); add(rbox(0.92,0.46,0.8,0.08),black,0,0.74,-1.15,buggy);
+  add(rbox(0.5,0.62,0.5,0.1),black,0,0.76,-0.15,buggy); for(const x of[-0.68,0.68])add(rbox(0.2,0.26,1.6,0.06),paint,x,0.6,-0.1,buggy);
+  for(const x of[-1,1]){tube([x*0.6,0.47,0.55],[x*0.5,1.38,0.2]);tube([x*0.6,0.47,-0.75],[x*0.5,1.38,-0.62]);tube([x*0.5,1.38,0.2],[x*0.5,1.38,-0.62]);tube([x*0.6,0.47,0.55],[x*0.55,0.62,1.7]);tube([x*0.6,0.47,-0.75],[x*0.45,0.95,-1.55])}
+  tube([-0.5,1.38,0.2],[0.5,1.38,0.2]); tube([-0.5,1.38,-0.62],[0.5,1.38,-0.62]); tube([-0.5,1.38,0.2],[0.5,1.38,-0.62]); tube([-0.55,0.62,1.7],[0.55,0.62,1.7]);
+  add(new THREE.CylinderGeometry(0.06,0.06,0.3,12).rotateX(Math.PI/2),chrome,0.3,0.8,-1.62,buggy);
+  for(const x of[-0.3,0.3])add(new THREE.CylinderGeometry(0.09,0.09,0.06,16).rotateX(Math.PI/2),lamp,x,0.66,1.77,buggy);
+  const bNum=new THREE.Mesh(new THREE.PlaneGeometry(0.55,0.55),doorMat);bNum.rotation.x=-Math.PI/2+0.25;bNum.position.set(0,0.74,1.3);buggy.add(bNum);
+  // truck: a long desert racer, tall on big wheels: lower body, cab with glass band, open bed, roof light bar
+  add(rbox(1.95,0.55,4.7,0.12),paint,0,0.95,0,truck); add(rbox(1.7,0.62,1.75,0.14),paint,0,1.5,0.1,truck); const tint=new THREE.MeshPhysicalMaterial({color:0x10161c,roughness:0.08,metalness:0.3,clearcoat:1,clearcoatRoughness:0.03}); add(rbox(1.74,0.36,1.45,0.06),tint,0,1.56,0.12,truck);   // windows: dark glass band all round the cab
+  for(const x of[-1,1])for(const z of[1.6,-1.5])add(rbox(0.42,0.14,1.25,0.05),black,x*0.93,1.27,z,truck);   // black fender flares over the big wheels
+  add(rbox(1.66,0.08,1.7,0.03),black,0,1.21,-1.45,truck); add(rbox(1.7,0.34,0.08,0.03),black,0,0.98,2.36,truck); add(rbox(2.0,0.14,0.2,0.05),chrome,0,0.7,2.38,truck);
+  add(rbox(1.3,0.12,0.16,0.04),black,0,1.87,0.75,truck); for(const x of[-0.45,-0.15,0.15,0.45])add(new THREE.CylinderGeometry(0.07,0.07,0.05,16).rotateX(Math.PI/2),lamp,x,1.87,0.84,truck);
+  for(const x of[-0.62,0.62])add(new THREE.CylinderGeometry(0.11,0.11,0.06,16).rotateX(Math.PI/2),lamp,x,1.05,2.4,truck);
+  for(const x of[-1,1]){const n=new THREE.Mesh(new THREE.PlaneGeometry(0.62,0.62),doorMat);n.rotation.y=x*Math.PI/2;n.position.set(x*0.99,0.98,0.2);truck.add(n)}
+  setCarType=t=>{carType=t;store.set('car',t);const C=CARS[t];body.visible=t==='rally';buggy.visible=t==='buggy';truck.visible=t==='truck';activeBody={rally:body,buggy,truck}[t];activeBody.position.y=C.lift;
+    pivots.forEach((p,i)=>{p.position.set((i%2?1:-1)*C.wx,0.41*C.ws,C.wz[i<2?0:1]);p.children[0].scale.setScalar(C.ws)});blobShadow.scale.set(C.wx/0.84,1,(C.wz[0]-C.wz[1])/2.66)};
+  setCarType(carType);
   loadGlb('car').then(g=>{
     for(const o of [...body.children])if(!keep.has(o.material)){body.remove(o);o.geometry.dispose()}
     // ~130 parts become one mesh per material (about 10), so the car costs ~20 draw calls a frame with its shadow instead of ~260
@@ -1024,16 +1050,17 @@ function land(hit){
 
 // ---------- physics (fixed step) ----------
 function step(dt,inp){
-  const g=SURF[car.surf].grip, top=SURF[car.surf].top, fx=Math.sin(car.h), fz=Math.cos(car.h), rx=fz, rz=-fx;
+  const C=CARS[state==='plan'?'rally':carType], g=Math.min(1,SURF[car.surf].grip*C.grip), top=SURF[car.surf].top*C.top,   // the computer lap (medals) always uses the rally car
+    fx=Math.sin(car.h), fz=Math.cos(car.h), rx=fz, rz=-fx;
   car.steer+=(inp.steer-car.steer)*Math.min(1,11*dt);
   let vf=car.vx*fx+car.vz*fz, vr=car.vx*rx+car.vz*rz;
   if(car.air){ car.yawV*=1-0.8*dt; car.yawV+=car.steer*0.6*dt; }   // no tyre grip in the air, just a little air control
   else{
-  const maxV=52*top;
-  if(inp.throttle>0) vf+=inp.throttle*25*(0.45+0.55*g)*Math.max(0,1-vf/maxV)*dt;
+  const maxV=60*top;
+  if(inp.throttle>0) vf+=inp.throttle*29*C.acc*(0.45+0.55*g)*Math.max(0,1-vf/maxV)*dt;
   if(inp.brake>0){ if(vf>0.5) vf-=inp.brake*30*(0.4+0.6*g)*dt; else vf=Math.max(-12,vf-inp.brake*12*dt); }
   if(!inp.throttle&&!inp.brake) vf-=Math.sign(vf)*Math.min(Math.abs(vf),2*dt);
-  vf-=vf*(0.1+(car.surf==='off'?0.04:0)+(car.puddle?1.2:0))*dt;
+  vf-=vf*(0.1+(car.surf==='off'?0.04*C.off:0)+(car.puddle?1.2:0))*dt;
   vf-=car.roadPitch*9*dt;                                 // hills slow you uphill, speed you up downhill
   if(inp.hand) vf-=Math.sign(vf)*Math.min(Math.abs(vf),8*dt);
   vr-=vr*Math.min(1,(inp.hand?1.0:7*g+1.6)*dt);             // tyres kill sideways slide; less grip = longer drifts
@@ -1110,7 +1137,7 @@ function planLine(tr){
     k[i]=2*Math.abs(ax*bz-az*bx)/Math.max(Math.hypot(ax,az)*Math.hypot(bx,bz)*Math.hypot(x[b]-x[a],z[b]-z[a]),1e-6); ds[i]=Math.hypot(x[I(i+1)]-x[i],z[I(i+1)]-z[i])}
   // planned speed: what each bend allows for a cornering grip A (scaled by the surface), then braking in time for the bends ahead
   const plan=A=>{const v=new Float32Array(N);
-    for(let i=0;i<N;i++)v[i]=Math.min(60,Math.sqrt(A*(7*SURF[surf[i]].grip+1.6)/5.1/Math.max(k[i],1e-4)));
+    for(let i=0;i<N;i++)v[i]=Math.min(70,Math.sqrt(A*(7*SURF[surf[i]].grip+1.6)/5.1/Math.max(k[i],1e-4)));
     for(let i=n-1;i>=0;i--)v[i]=Math.min(v[i],Math.sqrt(v[i+1]**2+2*24*(0.4+0.6*SURF[surf[i]].grip)*ds[i]));
     return v};
   const drive=v=>{const sp=Math.hypot(car.vx,car.vz), f=Math.abs(car.vf), j=I(car.idx+Math.round(clamp(10+sp*0.7,10,40)/STEP));   // looking far enough ahead keeps it from weaving
@@ -1250,7 +1277,7 @@ function ensureAudio(){
 function beep(hz,len=0.15){ if(!audio||muted)return; const t=audio.ctx.currentTime,o=audio.ctx.createOscillator(),g=audio.ctx.createGain(); o.type='square'; o.frequency.value=hz; g.gain.setValueAtTime(0.06,t); g.gain.exponentialRampToValueAtTime(0.0001,t+len); o.connect(g); g.connect(audio.out); o.start(t); o.stop(t+len) }
 function thump(k){ if(!audio||muted)return; const t=audio.ctx.currentTime,s=audio.ctx.createBufferSource(),f=audio.ctx.createBiquadFilter(),g=audio.ctx.createGain(); s.buffer=audio.noise; f.type='lowpass'; f.frequency.value=260; g.gain.setValueAtTime(0.5*k,t); g.gain.exponentialRampToValueAtTime(0.0001,t+0.35); s.connect(f); f.connect(g); g.connect(audio.out); s.start(t); s.stop(t+0.4) }
 function rumble(k,ms){ try{navigator.getGamepads?.()[0]?.vibrationActuator?.playEffect('dual-rumble',{duration:ms,strongMagnitude:k,weakMagnitude:k*0.6})}catch{} }
-const GEARS=[0,11,20,29,38,47,60];
+const GEARS=[0,12,23,34,45,56,70];
 function updateAudio(){
   if(!audio)return;
   const s=Math.abs(car.vf); let g=1; while(g<GEARS.length-1&&s>GEARS[g])g++;
@@ -1401,10 +1428,11 @@ $('#code').onkeydown=e=>{if(e.key==='Enter')startStage($('#code').value)};
 $('#retry').onclick=()=>startStage(race.code,fromEditor);
 $('#toMenu').onclick=showMenu;
 // settings screen: each row is a row of buttons; the lit one is the current value, and every choice is saved
-const SET={quality:{get:()=>quality,set:v=>setQuality(v)}, cam:{get:()=>String(camMode),set:v=>{camMode=+v;store.set('cam',v)}},
+const SET={quality:{get:()=>quality,set:v=>setQuality(v)}, car:{get:()=>carType,set:v=>setCarType(v)}, cam:{get:()=>String(camMode),set:v=>{camMode=+v;store.set('cam',v)}},
   sound:{get:()=>muted?'0':'1',set:v=>{muted=v==='0';store.set('muted',muted?'1':'0')}}, fps:{get:()=>$('#fps').hidden?'0':'1',set:v=>{$('#fps').hidden=v==='0';store.set('fps',v)}}};
 const drawSettings=()=>{for(const g of document.querySelectorAll('.seg'))for(const b of g.children)b.classList.toggle('on',b.dataset.v===SET[g.dataset.set].get())};
 for(const g of document.querySelectorAll('.seg'))g.onclick=e=>{const v=e.target.dataset?.v;if(v!=null){SET[g.dataset.set].set(v);drawSettings()}};
+drawSettings();   // the car Type picker in the menu shows its choice straight away
 $('#openSettings').onclick=()=>{$('#menu').classList.remove('on');$('#settings').classList.add('on');drawSettings()};
 $('#setBack').onclick=showMenu;
 $('#editThis').onclick=()=>{ed.pts=track.custom.p.map(q=>[...q]);ed.biome=track.custom.b;saveDraft();openEditor(true)};
@@ -1545,10 +1573,10 @@ function frame(now){
   const P={x:L(prev.x,car.x),y:L(prev.y,car.y),z:L(prev.z,car.z),h:L(prev.h,car.h),pitch:L(prev.pitch,car.pitch)};
   if(al===1)Object.assign(prev,P);
   carRoot.position.set(P.x,P.y,P.z); carRoot.rotation.y=P.h; carRoot.rotation.x=-P.pitch;
-  body.rotation.z=clamp(-car.vr*0.012-car.yawV*Math.abs(car.vf)*0.0025,-0.12,0.12);
-  body.rotation.x=clamp(-car.throttle*0.02,-0.05,0.05);
+  activeBody.rotation.z=clamp(-car.vr*0.012-car.yawV*Math.abs(car.vf)*0.0025,-0.12,0.12);
+  activeBody.rotation.x=clamp(-car.throttle*0.02,-0.05,0.05);
   brakeMat.emissiveIntensity=(car.brake>0&&car.vf>0.5)||car.hand?3:track?.night?1.4:0.2;   // tail lights are on at night
-  fronts.forEach(p=>p.rotation.y=car.steer*0.45); spins.forEach(s=>s.rotation.x+=car.vf*dt/0.37);
+  fronts.forEach(p=>p.rotation.y=car.steer*0.45); spins.forEach(s=>s.rotation.x+=car.vf*dt/(0.41*CARS[carType].ws));
   updateDust(dt); updateSkids(dt); updateAudio();
   placeSun(P.x+Math.sin(P.h)*(LITE?25:45),P.y,P.z+Math.cos(P.h)*(LITE?25:45));   // shadow box sits ahead of the car, where you look
   // camera: high angled view by default, C switches to a low chase view
