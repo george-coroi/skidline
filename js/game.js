@@ -1046,6 +1046,7 @@ function land(hit){
   if(hit>4&&state==='race'){const k=Math.min(1,hit/14);trauma=Math.min(1,trauma+k*0.6);thump(k);rumble(k,200);
     for(let q=0;q<Math.min(40,hit*3);q++)puff(car.x+(Math.random()-0.5)*2,car.y+0.2,car.z+(Math.random()-0.5)*3,(Math.random()-0.5)*6,1+Math.random()*2,(Math.random()-0.5)*6,dustColour(),1+Math.random())}
   if(car.airT>0.35&&state==='race')say('AIR '+car.airT.toFixed(1)+'s',1.2,'#f4efe6');
+  if(car.airT>0.4&&state==='race'){race.cp+=(car.airT*1500+Math.hypot(car.vx,car.vz)*car.airT*50)*race.mult;race.mult=Math.min(5,race.mult+1);race.ct=COMBO_T;race.kind='JUMP'}
 }
 
 // ---------- physics (fixed step) ----------
@@ -1107,7 +1108,7 @@ function collide(){
       const nx=dx/d, nz=dz/d; car.x=o.x+nx*min; car.z=o.z+nz*min;
       const vn=car.vx*nx+car.vz*nz;
       if(vn<0){ car.vx-=nx*vn*1.4; car.vz-=nz*vn*1.4; car.vx*=0.55; car.vz*=0.55; car.yawV+=(Math.random()-0.5)*Math.min(-vn,20)*0.2;
-        if(-vn>3&&state==='race'){const k=Math.min(1,-vn/18);trauma=Math.min(1,trauma+k);thump(k);rumble(k,250);if(-vn>5)say('CRASH',1)} }
+        if(-vn>3&&state==='race'){const k=Math.min(1,-vn/18);trauma=Math.min(1,trauma+k);thump(k);rumble(k,250);if(-vn>5){loseCombo();say('CRASH',1)}} }
     }
   }
 }
@@ -1364,7 +1365,20 @@ function drawMap(){
   if(!mapT)return; const S=mapEl.width; mapG.clearRect(0,0,S,S); mapG.drawImage(mapBg,0,0);
   const [x,y]=mapT(car.x,car.z); mapG.fillStyle='#ff7a1a';mapG.strokeStyle='#0d0e0c';mapG.lineWidth=4;mapG.beginPath();mapG.arc(x,y,10,0,7);mapG.fill();mapG.stroke();
 }
-function resetCar(){placeCar(car.idx);race.pen+=5;say('+5s back on the road')}
+function resetCar(){placeCar(car.idx);race.pen+=5;loseCombo();say('+5s back on the road')}
+// ---------- drift and jump points ----------
+// sliding sideways at speed on the road (a drift) or a jump scores into a combo. Every drift of 0.6 s or more and every jump of
+// 0.4 s or more adds 1 to the multiplier (up to x5). The combo banks after 1.6 s with no drifting; a crash or R loses it.
+// Points never change the stage time, so medals and best times stay as they are.
+const COMBO_T=1.6;
+function scoreStep(dt){
+  const sp=Math.hypot(car.vx,car.vz), ang=Math.atan2(Math.abs(car.vr),Math.max(1,car.vf));
+  if(!car.air&&car.surf!=='off'&&sp>9&&car.vf>3&&ang>0.22){race.cp+=sp*(ang-0.15)*120*dt*race.mult;race.dr+=dt;race.ct=COMBO_T;race.kind='DRIFT'}
+  else{if(race.dr>=0.6)race.mult=Math.min(5,race.mult+1);race.dr=0;if(race.cp>0&&!car.air){race.ct-=dt;if(race.ct<=0)bankCombo()}}
+}
+const fmtPts=n=>Math.round(n).toLocaleString('en-GB');
+function bankCombo(quiet){if(race.cp>=1){race.pts+=Math.round(race.cp);if(!quiet)say('+'+fmtPts(race.cp)+' points',1.4,'#e8bb4c')}race.cp=0;race.mult=1;race.dr=0}
+function loseCombo(){if(race?.cp>=1)say('Combo lost',1.2);if(race){race.cp=0;race.mult=1;race.dr=0}}
 function startStage(code,editor=false){
   code=clean(code); if(!code)return false;
   if(document.body.classList.contains('busy'))return true;   // already building one
@@ -1375,7 +1389,7 @@ function startStage(code,editor=false){
       try{renderer.compile(scene,camera);placeCar(track.start);LITE?renderer.render(scene,camera):composer.render()}catch(e){}
       document.body.classList.remove('busy');startStage(code,editor)}));return true}
   fromEditor=editor; placeCar(track.start);
-  race={code,t:0,pen:0,next:0,splits:[],count:3.2,intro:INTRO,outro:0};
+  race={code,t:0,pen:0,next:0,splits:[],count:3.2,intro:INTRO,outro:0,pts:0,cp:0,mult:1,ct:0,dr:0,kind:''};
   state='count'; ensureAudio(); mud=0; trauma=0;
   for(const id of['#menu','#done','#finishFlash','#hud'])$(id).classList.remove('on'); $('#editor').classList.remove('on'); $('#count').textContent='';
   $('#bar').querySelectorAll('.tick').forEach(e=>e.remove());
@@ -1394,6 +1408,7 @@ function finish(){
   state='done'; race.outro=OUTRO; race.prevBest=+store.get('best-'+hashStr(race.code))||0;
   const total=race.t+race.pen, key='best-'+hashStr(race.code), prev=race.prevBest;
   if(!prev||total<prev){store.set(key,total.toFixed(2));store.set('splits-'+hashStr(race.code),JSON.stringify(race.splits))}
+  bankCombo(true); race.prevPts=+store.get('pts-'+hashStr(race.code))||0; if(race.pts>race.prevPts)store.set('pts-'+hashStr(race.code),race.pts);
   beep(1760,0.4); $('#hud').classList.remove('on'); say('');
   $('#finishFlash').innerHTML='<small>FINISH</small>'+fmt(total); $('#finishFlash').classList.add('on');
 }
@@ -1408,6 +1423,7 @@ function showResults(){
   $('#doneDelta').textContent=!prev?'First finish on this stage':Math.abs(total-prev)<0.005?'Matches your best':total<prev?'New best · '+(prev-total).toFixed(2)+' s faster':'+'+(total-prev).toFixed(2)+' s off your best ('+fmt(prev)+')';
   $('#ladder').innerHTML=track.medals.map(([n,t])=>`<li class="${n===m?'on':''}"><span><i style="background:${MC[n]}"></i>${n[0]+n.slice(1).toLowerCase()}</span><b>${fmt(t)}</b></li>`).join('');
   $('#doneSplits').innerHTML=race.splits.map((s,i)=>`<li><span>Split ${i+1}</span>${best[i]&&Math.abs(s-best[i])>=0.005?`<small>${s-best[i]<=0?'−':'+'}${Math.abs(s-best[i]).toFixed(2)}</small>`:''}<b>${fmt(s)}</b></li>`).join('');
+  $('#donePts').textContent=race.pts?fmtPts(race.pts)+' drift and jump points'+(!race.prevPts?'':race.pts>race.prevPts?' · new best':' · best '+fmtPts(race.prevPts)):'No drift or jump points this time';
   $('#done').classList.add('on'); $('#share').textContent='Copy challenge link';
   $('#editThis').hidden=!track.custom;
 }
@@ -1436,7 +1452,7 @@ drawSettings();   // the car Type picker in the menu shows its choice straight a
 $('#openSettings').onclick=()=>{$('#menu').classList.remove('on');$('#settings').classList.add('on');drawSettings()};
 $('#setBack').onclick=showMenu;
 $('#editThis').onclick=()=>{ed.pts=track.custom.p.map(q=>[...q]);ed.biome=track.custom.b;saveDraft();openEditor(true)};
-$('#share').onclick=()=>copy('I did '+fmt(race.t+race.pen)+' on '+(track.custom?'my Skidline track':'Skidline stage '+race.code)+'. Beat it: '+linkFor(race.code),$('#share'),'Copied. Send it to a friend');
+$('#share').onclick=()=>copy('I did '+fmt(race.t+race.pen)+(race.pts?' and '+fmtPts(race.pts)+' points':'')+' on '+(track.custom?'my Skidline track':'Skidline stage '+race.code)+'. Beat it: '+linkFor(race.code),$('#share'),'Copied. Send it to a friend');
 COLOURS.forEach((c,i)=>{const s=document.createElement('button');s.className='sw';s.style.background=c;s.setAttribute('aria-label','Car colour '+(i+1));
   if(paint.color.getHexString()===new THREE.Color(c).getHexString())s.classList.add('on');
   s.onclick=()=>{paint.color.set(c);store.set('colour',i);document.querySelectorAll('.sw').forEach(e=>e.classList.toggle('on',e===s))};$('#swatches').append(s)});
@@ -1526,7 +1542,7 @@ if(first)history.replaceState(null,'','?stage='+encodeURIComponent(first.code));
 
 // ---------- main loop ----------
 // HUD: write to the page only when a value changes (every write makes the browser restyle the HUD)
-const hudT=$("#time"), hudV=$("#speed"), hudS=$("#surface"), hudF=$("#fill"), put=(o,v,k="textContent")=>{v=String(v);if(o[k]!==v)o[k]=v};
+const hudP=$("#pts"), hudC=$("#combo"), hudT=$("#time"), hudV=$("#speed"), hudS=$("#surface"), hudF=$("#fill"), put=(o,v,k="textContent")=>{v=String(v);if(o[k]!==v)o[k]=v};
 let last=performance.now(), acc=0, camH=car.h, orbit=0, fpsN=0, fpsT=0, fpsT2=0, slow=0, autoDropped=false;
 const prev={x:car.x,y:car.y,z:car.z,h:car.h,pitch:car.pitch};
 const camPos=new THREE.Vector3(), look=new THREE.Vector3();
@@ -1555,6 +1571,7 @@ function frame(now){
       if(state==='race'){
         race.t+=H;
         if(race.next<track.cps.length&&car.idx>=track.cps[race.next])checkpoint();
+        scoreStep(H);
         if(car.idx>=track.finish&&race.next===track.cps.length)finish();
       }
       acc-=H;
@@ -1617,6 +1634,7 @@ function frame(now){
   }
   // HUD
   if(race&&state!=='menu'){
+    put(hudP,race.pts?fmtPts(race.pts)+' PTS':''); put(hudC,race.cp>=1?race.kind+' '+fmtPts(race.cp)+(race.mult>1?' ×'+race.mult:''):'');
     put(hudT,fmt(race.t+race.pen)); put(hudV.firstChild,Math.round(Math.abs(car.vf)*3.6),'nodeValue'); put(hudS,SURF[car.surf].name);
     drawMap();
     put(hudF.style,clamp((car.idx-track.start)/(track.finish-track.start)*100,0,100).toFixed(1)+'%','width');
