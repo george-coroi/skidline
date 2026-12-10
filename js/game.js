@@ -1077,12 +1077,13 @@ function step(dt,inp){
   let vf=car.vx*fx+car.vz*fz, vr=car.vx*rx+car.vz*rz;
   if(car.air){ car.yawV*=1-0.8*dt; car.yawV+=car.steer*0.6*dt; }   // no tyre grip in the air, just a little air control
   else{
-  const maxV=60*top;
+  const maxV=52*top;
   if(inp.throttle>0) vf+=inp.throttle*29*C.acc*(0.45+0.55*g)*Math.max(0,1-vf/maxV)*dt;
   if(inp.brake>0){ if(vf>0.5) vf-=inp.brake*30*(0.4+0.6*g)*dt; else vf=Math.max(-12,vf-inp.brake*12*dt); }
   if(!inp.throttle&&!inp.brake) vf-=Math.sign(vf)*Math.min(Math.abs(vf),2*dt);
   vf-=vf*(0.1+(car.surf==='off'?0.04*C.off:0)+(car.puddle?1.2:0))*dt;
   vf-=car.roadPitch*9*dt;                                 // hills slow you uphill, speed you up downhill
+  vf=Math.min(vf,160/3.6);   // speed limit: 160 km/h for every car, even downhill (George: faster made the stages too hard)
   if(inp.hand) vf-=Math.sign(vf)*Math.min(Math.abs(vf),8*dt);
   vr-=vr*Math.min(1,(inp.hand?1.0:7*g+1.6)*dt);             // tyres kill sideways slide; less grip = longer drifts
   // steering: more lock at low speed so hairpins are drivable, and the car answers the wheel quicker
@@ -1303,7 +1304,7 @@ function ensureAudio(){
 function beep(hz,len=0.15){ if(!audio||muted)return; const t=audio.ctx.currentTime,o=audio.ctx.createOscillator(),g=audio.ctx.createGain(); o.type='square'; o.frequency.value=hz; g.gain.setValueAtTime(0.06,t); g.gain.exponentialRampToValueAtTime(0.0001,t+len); o.connect(g); g.connect(audio.out); o.start(t); o.stop(t+len) }
 function thump(k){ if(!audio||muted)return; const t=audio.ctx.currentTime,s=audio.ctx.createBufferSource(),f=audio.ctx.createBiquadFilter(),g=audio.ctx.createGain(); s.buffer=audio.noise; f.type='lowpass'; f.frequency.value=260; g.gain.setValueAtTime(0.5*k,t); g.gain.exponentialRampToValueAtTime(0.0001,t+0.35); s.connect(f); f.connect(g); g.connect(audio.out); s.start(t); s.stop(t+0.4) }
 function rumble(k,ms){ try{navigator.getGamepads?.()[0]?.vibrationActuator?.playEffect('dual-rumble',{duration:ms,strongMagnitude:k,weakMagnitude:k*0.6})}catch{} }
-const GEARS=[0,12,23,34,45,56,70];
+const GEARS=[0,11,20,29,38,47,60];
 function updateAudio(){
   if(!audio)return;
   const s=Math.abs(car.vf); let g=1; while(g<GEARS.length-1&&s>GEARS[g])g++;
