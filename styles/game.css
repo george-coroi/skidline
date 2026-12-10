@@ -25,6 +25,7 @@ button,input{font:inherit;color:inherit}
 #speed{position:absolute;right:28px;bottom:22px;font-size:58px;font-weight:800;font-stretch:var(--wide);text-align:right;line-height:1;letter-spacing:-.03em}
 #speed small{display:block;margin-top:6px;font-size:12px;font-weight:700;font-stretch:var(--narrow);color:var(--ink);opacity:.8;letter-spacing:.22em}
 #surface{position:absolute;left:28px;bottom:26px;font-size:12px;font-weight:700;font-stretch:var(--narrow);color:var(--ink);opacity:.9;letter-spacing:.22em}
+#bolt{position:fixed;inset:0;background:#dfe8ff;opacity:0;pointer-events:none}   /* lightning flash, over the 3D view and under the HUD */
 #pts{position:absolute;left:28px;top:26px;font-size:12px;font-weight:700;font-stretch:var(--narrow);color:#e8bb4c;letter-spacing:.12em}
 #combo{position:absolute;left:50%;top:96px;transform:translateX(-50%);font-size:26px;font-weight:900;font-stretch:var(--wide);letter-spacing:.02em;color:#e8bb4c;white-space:nowrap}   /* the live drift or jump combo */
 .pts{font-size:13px;font-weight:700;font-stretch:var(--narrow);letter-spacing:.12em;text-transform:uppercase;color:#e8bb4c;margin:-12px 0 22px}

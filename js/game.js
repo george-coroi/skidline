@@ -191,7 +191,7 @@ const ULTRA=quality==='minimum', LITE=ULTRA||quality==='lite', isHi=()=>quality=
 const renderer=new THREE.WebGLRenderer({antialias:!ULTRA,powerPreference:'high-performance'});
 renderer.setPixelRatio(ULTRA?0.7:LITE?1:Math.min(devicePixelRatio,1.5)); renderer.setSize(innerWidth,innerHeight);   // 2x pixel ratio was the biggest GPU cost
 renderer.shadowMap.enabled=!ULTRA; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
-renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.18; let snowOn=null;
+renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.18; let snowOn=null, expBase=1.18;
 document.body.prepend(renderer.domElement);
 const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,0.5,ULTRA?520:LITE?800:1200);
 // golden hour: a low, warm sun for long shadows, and a cool sky fill so the shade stays blue rather than grey
@@ -368,7 +368,7 @@ function buildStage(tr){
   sun.color.set(night?0x8fa6e0:LOOK.sun); sun.intensity=(night?1.5:LOOK.si)*(wx==='clear'?1:night?0.6:0.42); sun.castShadow=!night; if(ULTRA){hemi.intensity=night?0.35:LOOK.hemi+0.7;amb.intensity=night?0.1:0.6}
   beam.visible=night; beam.castShadow=night&&isHi(); lampMat.color.set(0xfff4d6).multiplyScalar(night?2.2:1); dustMat.color.setScalar(night?0.3:1); birds.visible=!night;
   grade.uniforms.uLift.value=night?0:LOOK.lift; grade.uniforms.uVig.value=night?0.5:LOOK.vig; bloom.threshold=night?0.75:0.95; bloom.strength=night?0.45:0.22;   // lamps glow (HIGH)
-  hemi.groundColor.set(biome.low).multiplyScalar(night?0.15:1); updateEnvironment(); renderer.toneMappingExposure=night?1.25:(biome.name==='Alpine'?0.98:1.18)*LOOK.exp; snowOn=wx==='rain'?null:wx==='storm'?{...STORM,n:ULTRA?900:LITE?1600:SNOWN}:AIR[biome.name]; rainOn=wx==='rain'?(ULTRA?800:LITE?1500:RAINN):0;   // snow is bright already: less exposure keeps its shading instead of clipping to white
+  hemi.groundColor.set(biome.low).multiplyScalar(night?0.15:1); updateEnvironment(); renderer.toneMappingExposure=night?1.25:(biome.name==='Alpine'?0.98:1.18)*LOOK.exp; expBase=renderer.toneMappingExposure; snowOn=wx==='rain'?null:wx==='storm'?{...STORM,n:ULTRA?900:LITE?1600:SNOWN}:AIR[biome.name]; rainOn=wx==='rain'?(ULTRA?800:LITE?1500:RAINN):0;   // snow is bright already: less exposure keeps its shading instead of clipping to white
   const ground=new THREE.Color(biome.ground), lowC=new THREE.Color(biome.low), hiC=new THREE.Color(biome.hi), rockC=new THREE.Color(biome.rock), tmpCol=new THREE.Color(), dryC=hiC.clone().lerp(new THREE.Color(0xb9a46a),0.55);
 
   // road: one smooth strip with shared vertices; colours across give verges, worn edges, two darker wheel ruts and a lighter crown
@@ -855,6 +855,14 @@ const RAINN=2600, rainP=new Float32Array(RAINN*6), drops=[...Array(RAINN)].map((
 const rainGeo=new THREE.BufferGeometry(); rainGeo.setAttribute('position',new THREE.BufferAttribute(rainP,3));
 const rainLines=new THREE.LineSegments(rainGeo,new THREE.LineBasicMaterial({color:0xd4dde6,transparent:true,opacity:0.38,depthWrite:false})); rainLines.frustumCulled=false; rainLines.visible=false; scene.add(rainLines);
 let rainOn=0;   // drops in use; 0 = dry
+// thunderstorms: in the rain a bolt lights everything up every 7 to 19 s (a flash and a flicker, never with reduced motion), then thunder
+let nextBolt=-1, flash=0; const calm=matchMedia('(prefers-reduced-motion: reduce)'), boltEl=document.getElementById('bolt');
+function lightning(t,dt){
+  if(track?.weather!=='rain'||(state!=='race'&&state!=='count'))nextBolt=-1;
+  else{if(nextBolt<0)nextBolt=t+4+Math.random()*4;
+    if(t>nextBolt){nextBolt=t+7+Math.random()*12; if(!calm.matches){flash=1;setTimeout(()=>flash=Math.max(flash,0.75),150)} setTimeout(()=>thunder(0.6+Math.random()*0.4),500+Math.random()*1800)}}
+  if(boltEl&&(flash>0||boltEl.style.opacity)){flash=Math.max(0,flash-dt*3.5); boltEl.style.opacity=flash>0?(flash*0.38).toFixed(3):''; renderer.toneMappingExposure=expBase*(1+flash*0.9)}
+}
 function animateRain(t){
   rainLines.visible=rainOn>0; if(!rainOn)return; rainGeo.setDrawRange(0,rainOn*2); rainLines.material.color.set(track?.night?0x56606c:0xd4dde6); snowC.set(car.x,car.y,car.z).lerp(camera.position,0.45);
   for(let i=0;i<rainOn;i++){const d=drops[i], x=snowC.x+wrap(d[0]+t*3-snowC.x,60), y=snowC.y+wrap(d[1]-t*24*d[3]-snowC.y,30), z=snowC.z+wrap(d[2]-snowC.z,60), k=i*6;
@@ -906,7 +914,8 @@ const carRoot=new THREE.Group(), body=new THREE.Group(); carRoot.rotation.order=
 // track/wheel: wheel x and z positions, ws: wheel size, lift: body height
 const CARS={rally:{name:'Rally',top:1,acc:1,grip:1,off:1,wx:0.84,wz:[1.33,-1.33],ws:0.88,lift:0},
   buggy:{name:'Buggy',top:0.93,acc:1.18,grip:1.08,off:0.3,wx:0.95,wz:[1.3,-1.25],ws:0.98,lift:0.08},
-  truck:{name:'Truck',top:1.1,acc:0.88,grip:0.9,off:0.6,wx:1.0,wz:[1.6,-1.5],ws:1.12,lift:0.3}};
+  // Truck: heavy, so it digs in on gravel, snow and grass (loose) and barely slows off the road, but slides more on tarmac
+  truck:{name:'Truck',top:1.1,acc:0.88,grip:0.86,loose:1.28,off:0.15,wx:1.0,wz:[1.6,-1.5],ws:1.12,lift:0.3}};
 let carType=CARS[store.get('car')]?store.get('car'):'rally', setCarType=()=>{}, activeBody=null;
 const fronts=[],spins=[],pivots=[], brakeMat=new THREE.MeshStandardMaterial({color:0x5a0d0d,emissive:0xff2a1a,emissiveIntensity:0.2}), lampMat=new THREE.MeshBasicMaterial({color:0xfff4d6});
 // night: one spotlight stands in for all six lamps (each light costs every pixel it touches); it casts shadows only on HIGH
@@ -1071,7 +1080,7 @@ function land(hit){
 
 // ---------- physics (fixed step) ----------
 function step(dt,inp){
-  const C=CARS[state==='plan'?'rally':carType], g=Math.min(1,SURF[car.surf].grip*C.grip*(WEATHER[track.weather]?.grip[car.surf]??1)), top=SURF[car.surf].top*C.top,   // the computer lap (medals) always uses the rally car
+  const C=CARS[state==='plan'?'rally':carType], g=Math.min(1,SURF[car.surf].grip*C.grip*(car.surf==='tarmac'?1:C.loose||1)*(WEATHER[track.weather]?.grip[car.surf]??1)), top=SURF[car.surf].top*C.top,   // the computer lap (medals) always uses the rally car
     fx=Math.sin(car.h), fz=Math.cos(car.h), rx=fz, rz=-fx;
   car.steer+=(inp.steer-car.steer)*Math.min(1,11*dt);
   let vf=car.vx*fx+car.vz*fz, vr=car.vx*rx+car.vz*rz;
@@ -1293,8 +1302,11 @@ function ensureAudio(){
     const noise=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate), d=noise.getChannelData(0); for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
     const ns=ctx.createBufferSource(); ns.buffer=noise; ns.loop=true; const nf=ctx.createBiquadFilter(), ng=ctx.createGain(); nf.type='bandpass'; nf.Q.value=0.8; ng.gain.value=0;
     ns.connect(nf); nf.connect(ng); ng.connect(out); ns.start();
+    // weather: rain hiss or snowstorm wind from the same noise
+    const rs=ctx.createBufferSource(); rs.buffer=noise; rs.loop=true; rs.playbackRate.value=0.83; const wf=ctx.createBiquadFilter(), wg=ctx.createGain(); wg.gain.value=0;
+    rs.connect(wf); wf.connect(wg); wg.connect(out); rs.start();
     exN.buffer=noise; exN.loop=true; exN.connect(exF); exN.start();
-    audio={ctx,out,eng,pulse,f,gain,nf,ng,noise};
+    audio={ctx,out,eng,pulse,f,gain,nf,ng,noise,wf,wg};
     // swap in the worklet engine once it loads; the simpler engine above stays as the fallback if it can't
     ctx.audioWorklet?.addModule(URL.createObjectURL(new Blob([ENGINE_WORKLET],{type:'text/javascript'}))).then(()=>{
       const w=new AudioWorkletNode(ctx,'engine',{outputChannelCount:[1]}), bass=ctx.createBiquadFilter(); bass.type='lowshelf'; bass.frequency.value=160; bass.gain.value=8;
@@ -1303,6 +1315,9 @@ function ensureAudio(){
 }
 function beep(hz,len=0.15){ if(!audio||muted)return; const t=audio.ctx.currentTime,o=audio.ctx.createOscillator(),g=audio.ctx.createGain(); o.type='square'; o.frequency.value=hz; g.gain.setValueAtTime(0.06,t); g.gain.exponentialRampToValueAtTime(0.0001,t+len); o.connect(g); g.connect(audio.out); o.start(t); o.stop(t+len) }
 function thump(k){ if(!audio||muted)return; const t=audio.ctx.currentTime,s=audio.ctx.createBufferSource(),f=audio.ctx.createBiquadFilter(),g=audio.ctx.createGain(); s.buffer=audio.noise; f.type='lowpass'; f.frequency.value=260; g.gain.setValueAtTime(0.5*k,t); g.gain.exponentialRampToValueAtTime(0.0001,t+0.35); s.connect(f); f.connect(g); g.connect(audio.out); s.start(t); s.stop(t+0.4) }
+function thunder(k){ if(!audio||muted)return; const t=audio.ctx.currentTime,s=audio.ctx.createBufferSource(),f=audio.ctx.createBiquadFilter(),g=audio.ctx.createGain(); s.buffer=audio.noise; s.loop=true; s.playbackRate.value=0.5; f.type='lowpass'; f.frequency.value=160;
+  g.gain.setValueAtTime(0.0001,t); g.gain.linearRampToValueAtTime(0.7*k,t+0.08); g.gain.exponentialRampToValueAtTime(0.2*k,t+0.9); g.gain.linearRampToValueAtTime(0.45*k,t+1.25); g.gain.exponentialRampToValueAtTime(0.0001,t+3.4);   // a crack, then a second roll
+  s.connect(f); f.connect(g); g.connect(audio.out); s.start(t); s.stop(t+3.5) }
 function rumble(k,ms){ try{navigator.getGamepads?.()[0]?.vibrationActuator?.playEffect('dual-rumble',{duration:ms,strongMagnitude:k,weakMagnitude:k*0.6})}catch{} }
 const GEARS=[0,11,20,29,38,47,60];
 function updateAudio(){
@@ -1318,6 +1333,8 @@ function updateAudio(){
   audio.gain.gain.setTargetAtTime(on?0.03+car.throttle*0.036:0,t,0.08);
   const slip=Math.abs(car.vr)+(car.hand&&s>3?4:0), loose=car.surf!=='tarmac';
   audio.nf.frequency.setTargetAtTime(loose?700:1700,t,0.1);
+  const wx=track?.weather, wt=wx==='storm'?'bandpass':'highpass'; if(audio.wf.type!==wt){audio.wf.type=wt;audio.wf.frequency.value=wx==='storm'?420:1400}
+  audio.wg.gain.setTargetAtTime((on||state==='done')&&!muted&&(wx==='rain'||wx==='storm')?(wx==='rain'?0.05:0.07):0,t,0.4);
   audio.ng.gain.setTargetAtTime(on&&car.surf!=='off'?clamp((slip-1.5)/10,0,1)*(loose?0.22:0.12):0,t,0.06);
 }
 
@@ -1586,7 +1603,7 @@ function frame(now){
     if(state==='race'&&!capped){const r=fps<45?Math.max(0.6,resScale-0.1):fps>57?Math.min(1,resScale+0.05):resScale;if(r!==resScale){resScale=r;applyRes()}} if(slow>=6&&quality==='high'&&!autoDropped){autoDropped=true;setQuality('low');say('Graphics set to LOW for smoothness · Q to change',3)}
     else if(slow>=10&&(quality==='low'||quality==='lite')&&fps<30&&!autoDropped2){autoDropped2=true;say('Still slow: '+(LITE?'MINIMUM':'LITE')+' graphics from the next menu',4)}}
   const inp=readInput(), H=1/120;
-  windU.value=now/1000; animateCrowd(now/1000); animateBirds(now/1000); animateSnow(now/1000); animateRain(now/1000); speedBlur.uniforms.uStr.value=state==='race'?clamp((Math.hypot(car.vx,car.vz)-14)/30,0,1)*0.022:0;
+  windU.value=now/1000; animateCrowd(now/1000); animateBirds(now/1000); animateSnow(now/1000); animateRain(now/1000); lightning(t/1000,dt); speedBlur.uniforms.uStr.value=state==='race'?clamp((Math.hypot(car.vx,car.vz)-14)/30,0,1)*0.022:0;
   if(state==='race'||state==='done'){
     let simDt=dt;
     if(state==='done'&&race.outro>0){simDt=dt*0.3;race.outro-=dt;if(race.outro<=0)showResults()}   // slow motion over the line
