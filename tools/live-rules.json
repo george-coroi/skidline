@@ -1,0 +1,21 @@
+{
+  "rules": {
+    "rooms": {
+      "$room": {
+        ".read": "$room.matches(/^[A-Z]{4}$/)",
+        ".write": "$room.matches(/^[A-Z]{4}$/)",
+        "stage": { ".validate": "newData.isString() && newData.val().matches(/^[A-Z0-9-]{1,20}$/)" },
+        "go": { ".validate": "newData.isNumber()" },
+        "host": { ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9]{1,12}$/)" },
+        "p": {
+          "$id": {
+            ".validate": "$id.matches(/^[a-z0-9]{1,12}$/)",
+            "k": { ".validate": "newData.isString() && newData.val().matches(/^(rally|buggy|truck)$/)" },
+            "$num": { ".validate": "newData.isNumber()" }
+          }
+        },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}

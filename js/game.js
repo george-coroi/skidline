@@ -27,6 +27,10 @@ const SURF = {
   snow:{grip:0.36, top:0.88, col:0xe6ecf0, name:'SNOW', dust:0xffffff},
   off:{grip:0.48, top:0.9, name:'OFF ROAD'}   // grass handles almost like gravel and costs only a little speed, so a wide line doesn't kill your momentum
 };
+// weather, picked from the stage code so everyone on one code gets the same: rain (a snowstorm in Alpine), thick fog, or clear.
+// Rain makes the road slippery; the computer lap that sets the medals drives in it too, so the medal times allow for it.
+const WEATHER={clear:{name:'',grip:{}},rain:{name:'in the rain',grip:{tarmac:0.78,gravel:0.88,off:0.9}},storm:{name:'in a snowstorm',grip:{}},fog:{name:'in thick fog',grip:{}}};
+const pickWeather=(code,biome)=>{const w=rngFrom(code+'/weather')();return w<0.2?(biome.name==='Alpine'?'storm':'rain'):w<0.34?'fog':'clear'};
 const SURF_KEYS=['gravel','tarmac','snow'];
 const BIOMES = [
   // sky = horizon/fog colour, top = sky overhead, low/hi = ground in valleys/on rises, rock = steep slopes, hills = far silhouettes
@@ -150,7 +154,7 @@ function makeTrack(code){
     return h};
   const heightAt=(x,z,yn,d)=>{let k=clamp((d-W-8)/30,0,1);k=k*k*(3-2*k);return yn-0.2+k*hill(x,z,d)};   // ground beside the road sits just below it, so the road is not on a bank
   const cps=[0.2,0.4,0.6,0.8].map(f=>Math.floor(n*f)), start=6, finish=loop?n-4:n-8, dist=(finish-start)*STEP;
-  return {code,custom,loop,biome,n,px,py,pz,tx,tz,surf,heightAt,cps,start,finish,features,bendAt,medals:MEDALS.map(([m,v])=>[m,dist/v]),night:!custom&&rngFrom(code+'/night')()<0.25};   // about one stage in four is run at night
+  return {code,custom,loop,biome,n,px,py,pz,tx,tz,surf,heightAt,cps,start,finish,features,bendAt,medals:MEDALS.map(([m,v])=>[m,dist/v]),night:!custom&&rngFrom(code+'/night')()<0.25,weather:custom?'clear':pickWeather(code,biome)};   // about one stage in four is run at night
 }
 // smallest distance between two parts of a closed path that are far apart along it (a spatial grid keeps this fast)
 function minGap(p){
@@ -353,14 +357,18 @@ function buildStage(tr){
   const {biome,n,px,py,pz,tx,tz,surf,heightAt}=tr, r=rngFrom(tr.code+'/look');
   // night: a dim blue moon with no shadows to draw (which pays for the headlight), stars, and a shorter, darker view that also draws less
   const night=tr.night, horizon=night?new THREE.Color(biome.sky).multiplyScalar(0.14).lerp(new THREE.Color(0x101a30),0.6):new THREE.Color(biome.sky).lerp(GOLD,LOOK.gold);
-  if(LOOK.hz&&!night)horizon.lerp(new THREE.Color(LOOK.hz[0]),LOOK.hz[1]);   // warm haze at the horizon; fog uses the same colour so they meet cleanly
+  if(LOOK.hz&&!night)horizon.lerp(new THREE.Color(LOOK.hz[0]),LOOK.hz[1]);
+  const wx=tr.weather||'clear', thick=wx==='fog'||wx==='storm';
+  if(wx!=='clear')horizon.lerp(new THREE.Color(night?0x10151c:wx==='storm'?0xe2e8ec:wx==='fog'?0xbcc3c7:0x8f989f),night?0.4:0.72);   // weather greys the sky over   // warm haze at the horizon; fog uses the same colour so they meet cleanly
   scene.background=horizon.clone(); scene.fog=night?new THREE.Fog(horizon,25,380):new THREE.Fog(horizon,120*LOOK.fog,560*LOOK.fog*(ULTRA?0.7:LITE?0.85:1));
-  camera.far=night?420:ULTRA?520:LITE?800:1200; camera.updateProjectionMatrix(); sky.scale.setScalar(night?0.4:ULTRA?0.5:LITE?0.75:1);   // sky and hills stay inside the view
+  if(wx!=='clear'){scene.fog.near=wx==='fog'?6:wx==='storm'?10:night?18:40;scene.fog.far=wx==='fog'?125:wx==='storm'?170:night?240:300}
+  camera.far=thick?scene.fog.far+30:night?420:ULTRA?520:LITE?800:1200; camera.updateProjectionMatrix(); sky.scale.setScalar(night?0.4:ULTRA?0.5:LITE?0.75:1); sky.visible=!thick;   // sky and hills stay inside the view
   skyMat.uniforms.top.value.set(night?0x03081a:biome.top); if(LOOK.top&&!night)skyMat.uniforms.top.value.lerp(new THREE.Color(LOOK.top[0]),LOOK.top[1]); skyMat.uniforms.glow.value.set(night?0x7d93c9:LOOK.sun); skyMat.uniforms.bottom.value.copy(horizon); skyMat.uniforms.uNight.value=night?1:0; makeHills(biome,r,horizon,night);
-  sun.color.set(night?0x8fa6e0:LOOK.sun); sun.intensity=night?1.5:LOOK.si; sun.castShadow=!night; if(ULTRA){hemi.intensity=night?0.35:LOOK.hemi+0.7;amb.intensity=night?0.1:0.6}
+  if(wx!=='clear'){skyMat.uniforms.top.value.lerp(horizon,0.8);skyMat.uniforms.glow.value.copy(horizon)} hills.visible=!thick;
+  sun.color.set(night?0x8fa6e0:LOOK.sun); sun.intensity=(night?1.5:LOOK.si)*(wx==='clear'?1:night?0.6:0.42); sun.castShadow=!night; if(ULTRA){hemi.intensity=night?0.35:LOOK.hemi+0.7;amb.intensity=night?0.1:0.6}
   beam.visible=night; beam.castShadow=night&&isHi(); lampMat.color.set(0xfff4d6).multiplyScalar(night?2.2:1); dustMat.color.setScalar(night?0.3:1); birds.visible=!night;
   grade.uniforms.uLift.value=night?0:LOOK.lift; grade.uniforms.uVig.value=night?0.5:LOOK.vig; bloom.threshold=night?0.75:0.95; bloom.strength=night?0.45:0.22;   // lamps glow (HIGH)
-  hemi.groundColor.set(biome.low).multiplyScalar(night?0.15:1); updateEnvironment(); renderer.toneMappingExposure=night?1.25:(biome.name==='Alpine'?0.98:1.18)*LOOK.exp; snowOn=AIR[biome.name];   // snow is bright already: less exposure keeps its shading instead of clipping to white
+  hemi.groundColor.set(biome.low).multiplyScalar(night?0.15:1); updateEnvironment(); renderer.toneMappingExposure=night?1.25:(biome.name==='Alpine'?0.98:1.18)*LOOK.exp; snowOn=wx==='rain'?null:wx==='storm'?{...STORM,n:ULTRA?900:LITE?1600:SNOWN}:AIR[biome.name]; rainOn=wx==='rain'?(ULTRA?800:LITE?1500:RAINN):0;   // snow is bright already: less exposure keeps its shading instead of clipping to white
   const ground=new THREE.Color(biome.ground), lowC=new THREE.Color(biome.low), hiC=new THREE.Color(biome.hi), rockC=new THREE.Color(biome.rock), tmpCol=new THREE.Color(), dryC=hiC.clone().lerp(new THREE.Color(0xb9a46a),0.55);
 
   // road: one smooth strip with shared vertices; colours across give verges, worn edges, two darker wheel ruts and a lighter crown
@@ -484,7 +492,7 @@ function buildStage(tr){
   }
   const roadGeo=new THREE.BufferGeometry(); roadGeo.setAttribute('position',new THREE.Float32BufferAttribute(rp,3)); roadGeo.setAttribute('color',new THREE.Float32BufferAttribute(rc,3));
   roadGeo.setAttribute('uv',new THREE.Float32BufferAttribute(ru,2)); roadGeo.setIndex(ri); roadGeo.computeVertexNormals();
-  const road=new THREE.Mesh(roadGeo,new THREE.MeshStandardMaterial({vertexColors:true,map:gravelTex,roughness:0.88})); road.receiveShadow=true; stage.add(road);
+  const road=new THREE.Mesh(roadGeo,new THREE.MeshStandardMaterial({vertexColors:true,map:gravelTex,roughness:tr.weather==='rain'?0.5:0.88,color:tr.weather==='rain'?0xb0b0b0:0xffffff})); road.receiveShadow=true; stage.add(road);
   // painted lines on tarmac: solid edge lines and a dashed centre line, laid just above the road surface (height from the same cross-section)
   const liftAt=o=>{o=Math.abs(o);for(let a=6;a<A-1;a++)if(o<=across[a+1])return lift[a]+(lift[a+1]-lift[a])*(o-across[a])/(across[a+1]-across[a]);return lift[A-1]};
   tr.liftAt=liftAt; const lineO=tr.lineO=lineOffsets(tr,i=>lim[0][i+EX],i=>lim[1][i+EX]);
@@ -832,7 +840,8 @@ function animateBirds(t){
 // something in the air per biome: snow falling in Alpine, a few leaves in Forest, dust blowing sideways in Canyon. Flakes are fixed in
 // the world, drift and sway, and wrap into a box between the camera and the car
 const AIR={Alpine:{n:1400,c:0xffffff,size:0.3,op:0.9,fall:1.1,wind:0},Forest:{n:160,c:0x9a7a3a,size:0.28,op:0.85,fall:0.6,wind:0.3},Canyon:{n:500,c:0xd8b483,size:0.5,op:0.35,fall:0.05,wind:3}};
-const SNOWN=1400, snowP=new Float32Array(SNOWN*3), flakes=[...Array(SNOWN)].map(()=>[Math.random()*70,Math.random()*36,Math.random()*70,Math.random()*6.3,0.7+Math.random()*0.6]);
+const STORM={c:0xffffff,size:0.6,op:0.95,fall:3,wind:10};   // Alpine snowstorm: thicker, faster, blowing sideways
+const SNOWN=2400, snowP=new Float32Array(SNOWN*3), flakes=[...Array(SNOWN)].map(()=>[Math.random()*70,Math.random()*36,Math.random()*70,Math.random()*6.3,0.7+Math.random()*0.6]);
 const snowGeo=new THREE.BufferGeometry(); snowGeo.setAttribute('position',new THREE.BufferAttribute(snowP,3));
 const snowPts=new THREE.Points(snowGeo,new THREE.PointsMaterial({color:0xffffff,size:0.3,map:puffTexture(),transparent:true,opacity:0.9,depthWrite:false})); snowPts.frustumCulled=false; snowPts.visible=false; scene.add(snowPts);
 const wrap=(v,m)=>((v%m)+m)%m-m/2, snowC=new THREE.Vector3();
@@ -840,6 +849,17 @@ function animateSnow(t){
   snowPts.visible=!!snowOn; if(!snowOn)return; const A=snowOn; snowGeo.setDrawRange(0,A.n); snowPts.material.color.set(A.c).multiplyScalar(track?.night?0.3:1); snowPts.material.size=A.size; snowPts.material.opacity=A.op; snowC.set(car.x,car.y,car.z).lerp(camera.position,0.45);
   flakes.forEach((f,i)=>{if(i>=A.n)return;snowP[i*3]=snowC.x+wrap(f[0]+Math.sin(t*0.6+f[3])*0.7+t*A.wind*f[4]-snowC.x,70); snowP[i*3+1]=snowC.y+wrap(f[1]-t*A.fall*f[4]+Math.sin(t*1.3+f[3]*2)*A.wind*0.2-snowC.y,36); snowP[i*3+2]=snowC.z+wrap(f[2]+Math.cos(t*0.5+f[3])*0.7-snowC.z,70)});
   snowGeo.attributes.position.needsUpdate=true;
+}
+// rain: short streaks falling fast with a slant, fixed in the world and wrapped into a box round the camera like the snow
+const RAINN=2600, rainP=new Float32Array(RAINN*6), drops=[...Array(RAINN)].map(()=>[Math.random()*60,Math.random()*30,Math.random()*60,0.85+Math.random()*0.3]);
+const rainGeo=new THREE.BufferGeometry(); rainGeo.setAttribute('position',new THREE.BufferAttribute(rainP,3));
+const rainLines=new THREE.LineSegments(rainGeo,new THREE.LineBasicMaterial({color:0xd4dde6,transparent:true,opacity:0.38,depthWrite:false})); rainLines.frustumCulled=false; rainLines.visible=false; scene.add(rainLines);
+let rainOn=0;   // drops in use; 0 = dry
+function animateRain(t){
+  rainLines.visible=rainOn>0; if(!rainOn)return; rainGeo.setDrawRange(0,rainOn*2); rainLines.material.color.set(track?.night?0x56606c:0xd4dde6); snowC.set(car.x,car.y,car.z).lerp(camera.position,0.45);
+  for(let i=0;i<rainOn;i++){const d=drops[i], x=snowC.x+wrap(d[0]+t*3-snowC.x,60), y=snowC.y+wrap(d[1]-t*24*d[3]-snowC.y,30), z=snowC.z+wrap(d[2]-snowC.z,60), k=i*6;
+    rainP[k]=x;rainP[k+1]=y;rainP[k+2]=z;rainP[k+3]=x-0.12;rainP[k+4]=y+0.7;rainP[k+5]=z}
+  rainGeo.attributes.position.needsUpdate=true;
 }
 function animateCrowd(t){   // people near the car jump up and down
   if(!crowd)return;
@@ -1051,7 +1071,7 @@ function land(hit){
 
 // ---------- physics (fixed step) ----------
 function step(dt,inp){
-  const C=CARS[state==='plan'?'rally':carType], g=Math.min(1,SURF[car.surf].grip*C.grip), top=SURF[car.surf].top*C.top,   // the computer lap (medals) always uses the rally car
+  const C=CARS[state==='plan'?'rally':carType], g=Math.min(1,SURF[car.surf].grip*C.grip*(WEATHER[track.weather]?.grip[car.surf]??1)), top=SURF[car.surf].top*C.top,   // the computer lap (medals) always uses the rally car
     fx=Math.sin(car.h), fz=Math.cos(car.h), rx=fz, rz=-fx;
   car.steer+=(inp.steer-car.steer)*Math.min(1,11*dt);
   let vf=car.vx*fx+car.vz*fz, vr=car.vx*rx+car.vz*rz;
@@ -1137,9 +1157,10 @@ function planLine(tr){
   for(let i=0;i<N;i++){const a=I(i-3),b=I(i+3), ax=x[i]-x[a],az=z[i]-z[a],bx=x[b]-x[i],bz=z[b]-z[i];   // bend of the line: the circle through three points
     k[i]=2*Math.abs(ax*bz-az*bx)/Math.max(Math.hypot(ax,az)*Math.hypot(bx,bz)*Math.hypot(x[b]-x[a],z[b]-z[a]),1e-6); ds[i]=Math.hypot(x[I(i+1)]-x[i],z[I(i+1)]-z[i])}
   // planned speed: what each bend allows for a cornering grip A (scaled by the surface), then braking in time for the bends ahead
+  const wg=WEATHER[tr.weather]?.grip||{}, G=i=>SURF[surf[i]].grip*(wg[surf[i]]??1);   // rain: less grip, so slower bends
   const plan=A=>{const v=new Float32Array(N);
-    for(let i=0;i<N;i++)v[i]=Math.min(70,Math.sqrt(A*(7*SURF[surf[i]].grip+1.6)/5.1/Math.max(k[i],1e-4)));
-    for(let i=n-1;i>=0;i--)v[i]=Math.min(v[i],Math.sqrt(v[i+1]**2+2*24*(0.4+0.6*SURF[surf[i]].grip)*ds[i]));
+    for(let i=0;i<N;i++)v[i]=Math.min(70,Math.sqrt(A*(7*G(i)+1.6)/5.1/Math.max(k[i],1e-4)));
+    for(let i=n-1;i>=0;i--)v[i]=Math.min(v[i],Math.sqrt(v[i+1]**2+2*24*(0.4+0.6*G(i))*ds[i]));
     return v};
   const drive=v=>{const sp=Math.hypot(car.vx,car.vz), f=Math.abs(car.vf), j=I(car.idx+Math.round(clamp(10+sp*0.7,10,40)/STEP));   // looking far enough ahead keeps it from weaving
     const dx=x[j]-car.x, dz=z[j]-car.z, a=Math.atan2(dx,dz)-(sp>3?Math.atan2(car.vx,car.vz):car.h);   // aim the direction of travel, not the nose
@@ -1169,7 +1190,7 @@ const dustMat=new THREE.PointsMaterial({size:1.5,map:puffTexture(),vertexColors:
 dustMat.onBeforeCompile=s=>{s.vertexShader='attribute float aL;varying float vL;\n'+s.vertexShader.replace('gl_PointSize = size;','vL=aL;gl_PointSize=size*(0.7+(1.-aL)*2.8);');
   s.fragmentShader='varying float vL;\n'+s.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.a*=vL;')};
 const dust=new THREE.Points(dGeo,dustMat); dust.frustumCulled=false; scene.add(dust);
-let dNext=0, dAcc=0, sAcc=0, puddles=[]; const tmpC=new THREE.Color(), WATER=new THREE.Color(0xcfe2ee);
+let dNext=0, dAcc=0, sAcc=0, wAcc=0, puddles=[]; const tmpC=new THREE.Color(), WATER=new THREE.Color(0xcfe2ee);
 const dustColour=()=>tmpC.set(car.surf==='off'?track.biome.ground:SURF[car.surf].dust);
 function puff(x,y,z,vx,vy,vz,col,life){
   const k=dNext, v=0.85+Math.random()*0.3; dNext=(dNext+1)%DUST;
@@ -1178,7 +1199,7 @@ function puff(x,y,z,vx,vy,vz,col,life){
 }
 function updateDust(dt){
   const slip=Math.abs(car.vr), spd=Math.abs(car.vf), loose=car.surf!=='tarmac', fx=Math.sin(car.h),fz=Math.cos(car.h);
-  const rate=car.air?0:(loose?slip*9+car.throttle*spd*1.4:Math.max(0,slip-4)*10);
+  const wet=track.weather==='rain'&&car.surf!=='off', rate=car.air?0:(loose?slip*9+car.throttle*spd*1.4:Math.max(0,slip-4)*10)*(wet?0.3:1);
   dAcc+=rate*dt; const col=dustColour();
   while(dAcc>=1){dAcc--; const side=Math.random()<0.5?-0.95:0.95;
     puff(car.x+fz*side-fx*1.5,car.y+0.3,car.z-fx*side-fz*1.5,car.vx*0.25+(Math.random()-0.5)*3,1+Math.random()*2,car.vz*0.25+(Math.random()-0.5)*3,col,0.8+Math.random()*0.9)}
@@ -1186,6 +1207,10 @@ function updateDust(dt){
   sAcc+=car.puddle&&spd>4?spd*6*dt:0;
   while(sAcc>=1){sAcc--; const side=Math.random()<0.5?-1:1, along=Math.random()<0.5?1.3:-1.3;
     puff(car.x+fz*side-fx*along*-1,car.y+0.3,car.z-fx*side+fz*along,fz*side*(3+Math.random()*4)+car.vx*0.3,2.5+Math.random()*3,-fx*side*(3+Math.random()*4)+car.vz*0.3,WATER,0.5+Math.random()*0.4)}
+  // rain: the wet road throws a fine spray off the back wheels
+  wAcc+=wet&&!car.air&&spd>8?spd*2.2*dt:0;
+  while(wAcc>=1){wAcc--; const side=Math.random()<0.5?-0.9:0.9;
+    puff(car.x+fz*side-fx*1.6,car.y+0.25,car.z-fx*side-fz*1.6,car.vx*0.3+(Math.random()-0.5)*2,0.6+Math.random()*1.4,car.vz*0.3+(Math.random()-0.5)*2,WATER,0.4+Math.random()*0.35)}
   mud=clamp(mud+((loose&&spd>5&&!car.air?0.012:0)+(car.puddle&&spd>4?0.35:0))*dt,0,1);
   mudMat.opacity=mud*0.85;
   for(let k=0;k<DUST;k++){ if(dLife[k]<=0)continue; dLife[k]-=dt;
@@ -1402,7 +1427,7 @@ function startStage(code,editor=false){
 }
 const INTRO=2.8, OUTRO=2.2;
 const count=(k,word)=>k+' '+word+(k===1?'':'s');   // non-breaking space keeps "1 jump" on one line
-const stageInfo=t=>`${((t.finish-t.start)*STEP/1000).toFixed(1)} km ${t.loop?'loop':'stage'}${t.night?' at night':''} · ${count(t.features.filter(f=>f.type==='jump').length,'jump')} · ${count(t.features.filter(f=>f.type==='drop').length,'drop')}`;
+const stageInfo=t=>`${((t.finish-t.start)*STEP/1000).toFixed(1)} km ${t.loop?'loop':'stage'}${t.night?' at night':''}${WEATHER[t.weather]?.name?' '+WEATHER[t.weather].name:''} · ${count(t.features.filter(f=>f.type==='jump').length,'jump')} · ${count(t.features.filter(f=>f.type==='drop').length,'drop')}`;
 function finish(){
   // slow-motion pass first; the results card slides in after it
   state='done'; race.outro=OUTRO; race.prevBest=+store.get('best-'+hashStr(race.code))||0;
@@ -1560,7 +1585,7 @@ function frame(now){
     if(state==='race'&&!capped){const r=fps<45?Math.max(0.6,resScale-0.1):fps>57?Math.min(1,resScale+0.05):resScale;if(r!==resScale){resScale=r;applyRes()}} if(slow>=6&&quality==='high'&&!autoDropped){autoDropped=true;setQuality('low');say('Graphics set to LOW for smoothness · Q to change',3)}
     else if(slow>=10&&(quality==='low'||quality==='lite')&&fps<30&&!autoDropped2){autoDropped2=true;say('Still slow: '+(LITE?'MINIMUM':'LITE')+' graphics from the next menu',4)}}
   const inp=readInput(), H=1/120;
-  windU.value=now/1000; animateCrowd(now/1000); animateBirds(now/1000); animateSnow(now/1000); speedBlur.uniforms.uStr.value=state==='race'?clamp((Math.hypot(car.vx,car.vz)-14)/30,0,1)*0.022:0;
+  windU.value=now/1000; animateCrowd(now/1000); animateBirds(now/1000); animateSnow(now/1000); animateRain(now/1000); speedBlur.uniforms.uStr.value=state==='race'?clamp((Math.hypot(car.vx,car.vz)-14)/30,0,1)*0.022:0;
   if(state==='race'||state==='done'){
     let simDt=dt;
     if(state==='done'&&race.outro>0){simDt=dt*0.3;race.outro-=dt;if(race.outro<=0)showResults()}   // slow motion over the line

@@ -25,6 +25,7 @@ Skidline is an original rally game made with three.js. Every stage is built from
 | **Racing line** | A computer driver laps each stage with the game's own physics to find the fastest line. It is not drawn (finding it yourself is the fun); it sets the medal times, and the gravel ruts follow it. |
 | **Car types** | Rally (balanced), Buggy (quick off the line, grips best, barely slowed by grass) and Truck (highest top speed, slow to pull, loose). Pick under the colours in the menu. Medal times are always set with the Rally car. |
 | **Drift and jump points** | Sliding sideways on the road or flying off a jump scores points. Every long drift or jump adds 1 to the multiplier (up to ×5); the combo banks after a short pause, and a crash or a reset loses it. Points never change your time. Your best per stage is kept, and the challenge link text includes your points. |
+| **Weather** | Each stage code picks its weather: clear, rain (slippery roads, spray off the wheels, a wet shine), a snowstorm in Alpine, or thick fog. Friends on the same code get the same weather, and the medal times allow for it. |
 | **Medals** | Gold, silver and bronze are 10%, 22% and 38% slower than that computer lap, so each stage gets targets that match its difficulty. Split times at four checkpoints. |
 | **Challenge links** | After a run, copy a link that carries the stage and your time. |
 | **Track editor** | Draw your own stage point by point, paint each part tarmac, gravel or snow, then test drive and share it. |
