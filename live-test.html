@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Skidline live race test</title>
+<link rel="stylesheet" href="styles/game.css">
+<style>
+  html,body{overflow:auto}
+  main{max-width:520px;margin:0 auto;padding:40px 24px 60px}
+  h1{margin-bottom:14px}
+  p{color:var(--dim);line-height:1.55;margin-bottom:8px}
+  .row{display:flex;gap:10px;margin:22px 0 14px;flex-wrap:wrap}
+  input{width:110px;padding:10px 12px;background:#0007;border:1px solid #f2eee640;border-radius:4px;text-transform:uppercase;letter-spacing:.25em;font-weight:800}
+  input::placeholder{color:var(--dim)}
+  button{padding:10px 16px;background:transparent;color:var(--ink);border:1px solid #f2eee640;border-radius:4px;font-weight:800;cursor:pointer}
+  #make{background:var(--accent);color:#14110d;border-color:var(--accent)}
+  #verdict{font-size:17px;font-weight:800;line-height:1.4;margin:6px 0 14px;min-height:1.4em}
+  #verdict.ok{color:#9be15d} #verdict.bad{color:#ff6b6b}
+  canvas{width:100%;aspect-ratio:1;background:#1b1d19;border:1px solid var(--line);border-radius:4px}
+  dl{display:grid;grid-template-columns:auto 1fr;gap:6px 18px;margin-top:14px;font-size:13px;color:var(--dim)}
+  dd{color:var(--ink)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Live race test</h1>
+  <p>Open this page on two PCs at school. Make a room on one, type its code on the other, then move your dot with the arrow keys.</p>
+  <p>If each PC sees the other dot move, live races will work on that network.</p>
+  <div class="row"><button id="make">Make a room</button><input id="code" maxlength="4" placeholder="CODE" autocomplete="off" spellcheck="false" aria-label="Room code"><button id="join">Join</button></div>
+  <div id="verdict" role="status"></div>
+  <canvas id="c" width="480" height="480" hidden></canvas>
+  <dl id="stats" hidden><dt>Server</dt><dd id="sConn">connecting…</dd><dt>Link</dt><dd id="sLink">–</dd><dt>Ping</dt><dd id="sPing">–</dd><dt>Other players</dt><dd id="sOthers">0</dd></dl>
+</main>
+<script type="module">
+// a two-PC check for the live race: each tab writes its dot ten times a second to a shared room in the Firebase database and draws everyone else's
+import {initializeApp} from './vendor/firebase/firebase-app.js';
+import {getDatabase,ref,set,onValue,onDisconnect} from './vendor/firebase/firebase-database.js';
+const DB='';   // the Realtime Database address, e.g. https://skidline-live-default-rtdb.europe-west1.firebasedatabase.app
+const $=s=>document.querySelector(s), verdict=(t,c='')=>{$('#verdict').textContent=t;$('#verdict').className=c};
+const me=Math.random().toString(36).slice(2,10), COLS=['#ff7a1a','#4cc3ff','#9be15d','#e8bb4c','#d77bff','#ff5d73'], LETTERS='ABCDEFGHJKLMNPQRSTUVWXYZ';
+const pos={x:0.2+Math.random()*0.6,z:0.2+Math.random()*0.6,c:Math.floor(Math.random()*COLS.length)}, keys={}, seen={}, pings=[];
+let room=null, players={}, connected=false, t0=0;
+addEventListener('keydown',e=>{if(e.target.tagName!=='INPUT'){keys[e.code]=true;if(e.code.startsWith('Arrow'))e.preventDefault()}});
+addEventListener('keyup',e=>keys[e.code]=false);
+$('#make').onclick=()=>start([...Array(4)].map(()=>LETTERS[Math.floor(Math.random()*LETTERS.length)]).join(''));
+$('#join').onclick=()=>start($('#code').value);
+$('#code').onkeydown=e=>{if(e.key==='Enter')start($('#code').value)};
+if(!DB)verdict('Not set up yet: the database address is missing.','bad');
+function start(code){
+  code=String(code).toUpperCase().replace(/[^A-Z]/g,''); if(!DB||room)return;
+  if(code.length!==4){verdict('Room codes are 4 letters.','bad');return}
+  room=code; $('#code').value=code; $('#make').disabled=$('#join').disabled=$('#code').disabled=true;
+  $('#c').hidden=$('#stats').hidden=false; t0=performance.now(); verdict('Room '+code+': connecting…');
+  const db=getDatabase(initializeApp({databaseURL:DB})), mine=ref(db,`rooms/${code}/p/${me}`);
+  onDisconnect(mine).remove();
+  onValue(ref(db,'.info/connected'),s=>{connected=!!s.val();$('#sConn').textContent=connected?'connected':'not connected'});
+  onValue(ref(db,`rooms/${code}/p`),s=>{players=s.val()||{};const now=performance.now();
+    for(const [id,p] of Object.entries(players))if(id!==me&&seen[id]?.t!==p.t)seen[id]={t:p.t,at:now}});   // when each other dot last changed, by this PC's clock
+  // send my dot ten times a second; the time each write takes to be confirmed is the ping
+  setInterval(()=>{const s=performance.now();set(mine,{x:+pos.x.toFixed(4),z:+pos.z.toFixed(4),c:pos.c,t:Date.now()}).then(()=>{pings.push(performance.now()-s);if(pings.length>20)pings.shift()}).catch(e=>verdict('The server refused the write: '+e.message,'bad'))},100);
+}
+let last=performance.now();
+function frame(now){
+  const dt=Math.min(0.05,(now-last)/1000); last=now;
+  const sp=0.45*dt; if(keys.ArrowLeft||keys.KeyA)pos.x-=sp; if(keys.ArrowRight||keys.KeyD)pos.x+=sp; if(keys.ArrowUp||keys.KeyW)pos.z-=sp; if(keys.ArrowDown||keys.KeyS)pos.z+=sp;
+  pos.x=Math.min(0.97,Math.max(0.03,pos.x)); pos.z=Math.min(0.97,Math.max(0.03,pos.z));
+  if(room){
+    const g=$('#c').getContext('2d'), W=480; g.clearRect(0,0,W,W);
+    const live=Object.entries(players).filter(([id])=>id!==me&&now-(seen[id]?.at??-1e9)<3000);
+    for(const [,p] of live){g.fillStyle=COLS[p.c%COLS.length]||'#fff';g.beginPath();g.arc(p.x*W,p.z*W,12,0,7);g.fill()}
+    g.fillStyle=COLS[pos.c];g.strokeStyle='#f2eee6';g.lineWidth=3;g.beginPath();g.arc(pos.x*W,pos.z*W,14,0,7);g.fill();g.stroke();
+    const ping=pings.length?[...pings].sort((a,b)=>a-b)[pings.length>>1]:0;
+    const poll=performance.getEntriesByType('resource').some(e=>e.name.includes('.lp?'));   // the database falls back to long polling when a filter blocks WebSockets
+    $('#sOthers').textContent=live.length; $('#sPing').textContent=ping?Math.round(ping)+' ms':'–';
+    $('#sLink').textContent=!connected?'–':poll?'slower (long polling)':'fast (WebSocket)';
+    if(live.length&&connected)verdict(ping>250?`It works, but slowly (ping ${Math.round(ping)} ms). Racing would feel laggy.`:`It works! You can see ${live.length} other player${live.length>1?'s':''} (ping ${Math.round(ping)} ms).`,ping>250?'':'ok');
+    else if(connected)verdict(`Connected. Now type ${room} on the other PC and press Join.`);
+    else if(now-t0>12000)verdict("Can't reach the server from this network, so live races won't work here.",'bad');
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
