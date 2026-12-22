@@ -1360,6 +1360,8 @@ addEventListener('blur',()=>{for(const k in keys)keys[k]=false;fingers.clear();r
 // shown from the start on tablets and phones, and on any other screen once it is touched; a driving key or a controller hides them.
 // Every finger is tracked by itself, so steering and pedals work together and a thumb can slide from one button to the next
 const fingers=new Map(), pad={steer:0,gas:0,brake:0}, isTouch=()=>document.body.classList.contains('touch'), setTouch=on=>{if(on!==isTouch())document.body.classList.toggle('touch',on)};
+// the buttons are made here, not in index.html: browsers can keep an old copy of the page for a while, and it must still work with a new game.js
+$('#hud').insertAdjacentHTML('afterend','<div id="touch"><div class="tpad" id="tLeft" aria-label="Steer left">◀\uFE0E</div><div class="tpad" id="tRight" aria-label="Steer right">▶\uFE0E</div><div class="tpad" id="tBrake">Brake</div><div class="tpad" id="tGas">Throttle</div></div>');
 function readFingers(){
   const inside=(id,m,p)=>{const r=$(id).getBoundingClientRect();return p.x>r.left-m&&p.x<r.right+m&&p.y>r.top-m&&p.y<r.bottom+m};
   const held=id=>[...fingers.values()].some(p=>inside(id,6,p)), on={tLeft:held('#tLeft'),tRight:held('#tRight'),tGas:held('#tGas'),tBrake:held('#tBrake')};
