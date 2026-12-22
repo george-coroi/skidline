@@ -50,6 +50,8 @@ Skidline is an original rally game made with three.js. Every stage is built from
 
 Controllers work too. Trees and rocks are solid.
 
+On an iPad or another touchscreen, controls appear on the screen: slide your left thumb on the pad to steer, with throttle, brake and handbrake on the right, and camera, reset and menu buttons at the top. In the track editor, pinch to zoom and hold a point to delete it. In Safari, Share > Add to Home Screen opens the game without the address bar.
+
 ## Run it yourself
 
 There is no build step. Any static file server works:

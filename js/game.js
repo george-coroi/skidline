@@ -183,7 +183,9 @@ function minGap(p){
 // ---------- three.js setup ----------
 // LITE graphics (?gfx=lite, or Q): for school laptops. The LOW look (shadows, smooth edges, full resolution) with about the scenery budget of v69, which ran well on them
 // first visit: software drawing starts on MINIMUM; built-in graphics (Intel, AMD "Radeon Graphics"/Vega) or a 4-thread processor start on LITE; a saved choice always wins
-const firstQuality=()=>{try{const g=document.createElement('canvas').getContext('webgl'),e=g?.getExtension('WEBGL_debug_renderer_info'),r=e?g.getParameter(e.UNMASKED_RENDERER_WEBGL):'';g?.getExtension('WEBGL_lose_context')?.loseContext();
+// touchscreens start on LITE too, drawn sharper than on a laptop (their screens are dense, and the resolution drops by itself if needed)
+const TOUCH=matchMedia('(pointer:coarse)').matches; document.body.classList.toggle('touch',TOUCH);
+const firstQuality=()=>{if(TOUCH)return 'lite';try{const g=document.createElement('canvas').getContext('webgl'),e=g?.getExtension('WEBGL_debug_renderer_info'),r=e?g.getParameter(e.UNMASKED_RENDERER_WEBGL):'';g?.getExtension('WEBGL_lose_context')?.loseContext();
   if(/SwiftShader|llvmpipe|Basic Render/i.test(r))return 'minimum';   // no graphics chip in use: the processor draws everything, so start on the lightest setting
   return (/Intel(?!.*Arc)|Radeon(\(TM\))? Graphics|Vega/i.test(r)||(navigator.hardwareConcurrency||8)<=4)?'lite':'high'}catch{return 'high'}};
 let quality=new URLSearchParams(location.search).get('gfx')||store.get('quality')||firstQuality();
@@ -296,7 +298,7 @@ function setQuality(q){store.set('quality',q);if(q!==quality&&(LITE||q==='lite'|
   quality=q;gtao.enabled=bloom.enabled=isHi();beam.castShadow=beam.visible&&isHi();carShadow();applyRes()}
 // dynamic resolution: when racing is slow, draw fewer pixels (down to 60%) and creep back up when there is room; the HUD is not affected
 let resScale=1;
-function applyRes(){renderer.setPixelRatio((ULTRA?0.7:Math.min(devicePixelRatio,quality==='ultra'?2:quality==='high'?1.5:1))*resScale);resize()}
+function applyRes(){renderer.setPixelRatio((ULTRA?0.7:Math.min(devicePixelRatio,quality==='ultra'?2:quality==='high'||TOUCH?1.5:1))*resScale);resize()}
 // ULTRA: swap the physically based materials for simple Lambert ones (same colours, textures and wind sway); the Color objects are shared so colour changes still apply
 const liteMat=new WeakMap();
 function liteMats(){scene.traverse(o=>{if(!o.material)return;const sw=m=>{if(!m.isMeshStandardMaterial)return m;let l=liteMat.get(m);if(!l){l=new THREE.MeshLambertMaterial();
@@ -1342,7 +1344,7 @@ function updateAudio(){
 const keys={}; let camMode=+store.get('cam')||0, prevPadReset=false; $('#fps').hidden=store.get('fps')!=='1';
 addEventListener('keydown',e=>{
   if(e.target.tagName==='INPUT')return;
-  keys[e.code]=true;
+  keys[e.code]=true; if(/^(Arrow|Key[WASD]$|Space)/.test(e.code))setTouch(false);
   if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();
   if(e.code==='KeyR'&&state==='race')resetCar();
   if(e.code==='KeyC'){camMode^=1;store.set('cam',camMode)}
@@ -1353,7 +1355,35 @@ addEventListener('keydown',e=>{
   if(state==='editor'&&(e.ctrlKey||e.metaKey)&&e.code==='KeyZ'){ed.pts.pop();saveDraft();drawEditor()}
 });
 addEventListener('keyup',e=>keys[e.code]=false);
-addEventListener('blur',()=>{for(const k in keys)keys[k]=false});
+addEventListener('blur',()=>{for(const k in keys)keys[k]=false;fingers.clear();readFingers()});
+// ---------- touch controls ----------
+// shown from the start on tablets and phones, and on any other screen once it is touched; a driving key or a controller hides them.
+// Every finger is tracked by itself, so steering and pedals work together and a thumb can slide from one pedal to the next
+const fingers=new Map(), pad={steer:0,gas:0,brake:0,hand:false}, isTouch=()=>document.body.classList.contains('touch'), setTouch=on=>{if(on!==isTouch())document.body.classList.toggle('touch',on)};
+function readFingers(){
+  const inside=(id,m,p)=>{const r=$(id).getBoundingClientRect();return p.x>r.left-m&&p.x<r.right+m&&p.y>r.top-m&&p.y<r.bottom+m};
+  pad.steer=pad.gas=pad.brake=0; pad.hand=false;
+  for(const p of fingers.values()){
+    if(p.steer){const r=$('#tSteer').getBoundingClientRect(),k=(p.x-r.left-r.width/2)/(r.width*0.36);pad.steer=Math.abs(k)<0.08?0:clamp(-k,-1,1)}   // full lock before the edge of the pad; + is left
+    else if(inside('#tGas',6,p))pad.gas=1; else if(inside('#tBrake',6,p))pad.brake=1; else if(inside('#tHand',6,p))pad.hand=true;
+  }
+  $('#tKnob').style.transform=`translateX(${-pad.steer*$('#tSteer').clientWidth*0.36}px)`;
+  $('#tGas').classList.toggle('on',!!pad.gas); $('#tBrake').classList.toggle('on',!!pad.brake); $('#tHand').classList.toggle('on',pad.hand);
+}
+$('#touch').addEventListener('touchstart',e=>e.preventDefault(),{passive:false});   // no text selection, magnifier or late click
+addEventListener('pointerdown',e=>{
+  if(e.pointerType==='touch'){setTouch(true);if(state==='count'&&race.intro>0&&race.intro<INTRO-0.6)race.intro=0}   // a tap skips the fly-in
+  if(!$('#touch').contains(e.target))return;
+  const act=e.target.dataset.act;
+  if(act==='cam'){camMode^=1;store.set('cam',camMode)}
+  else if(act==='reset'){if(state==='race')resetCar()}
+  else if(act==='menu')(track?.custom&&fromEditor?openEditor:showMenu)();
+  else{fingers.set(e.pointerId,{x:e.clientX,y:e.clientY,steer:$('#tSteer').contains(e.target)});readFingers()}
+});
+addEventListener('pointermove',e=>{const p=fingers.get(e.pointerId);if(p){p.x=e.clientX;p.y=e.clientY;readFingers()}});
+for(const ev of['pointerup','pointercancel'])addEventListener(ev,e=>{if(fingers.delete(e.pointerId))readFingers()});
+for(const ev of['touchend','click'])addEventListener(ev,()=>{if(isTouch())ensureAudio()},true);   // Safari only lets sound start inside a tap, and stages start a few frames after it
+document.addEventListener('gesturestart',e=>e.preventDefault());   // Safari's pinch zoom of the whole page
 document.addEventListener('visibilitychange',()=>{if(!audio)return;document.hidden?audio.ctx.suspend():audio.ctx.resume()});   // the game stops drawing in a hidden tab, so silence the engine too
 // after the line the car drives itself: brakes firmly and steers along the road until it stops, then stays put
 function pullUp(){
@@ -1365,8 +1395,10 @@ function readInput(){
   let steer=0,throttle=0,brake=0,hand=!!keys.Space;
   if(keys.ArrowLeft||keys.KeyA)steer+=1; if(keys.ArrowRight||keys.KeyD)steer-=1;   // +steer turns left on screen
   if(keys.ArrowUp||keys.KeyW)throttle=1; if(keys.ArrowDown||keys.KeyS)brake=1;
+  if(pad.steer)steer=pad.steer; throttle=Math.max(throttle,pad.gas); brake=Math.max(brake,pad.brake); hand||=pad.hand;
   const gp=navigator.getGamepads?.()[0];
   if(gp){
+    if(!fingers.size&&(Math.abs(gp.axes[0]||0)>0.3||gp.buttons.some(b=>b.pressed)))setTouch(false);
     const ax=gp.axes[0]||0; if(Math.abs(ax)>0.12)steer=-ax;
     throttle=Math.max(throttle,gp.buttons[7]?.value||0); brake=Math.max(brake,gp.buttons[6]?.value||0);
     if(gp.buttons[0]?.pressed||gp.buttons[2]?.pressed)hand=true;
@@ -1533,27 +1565,39 @@ function drawEditor(){
   document.querySelectorAll('[data-brush]').forEach(b=>b.classList.toggle('on',+b.dataset.brush===ed.brush));
   document.querySelectorAll('[data-biome]').forEach(b=>b.classList.toggle('on',+b.dataset.biome===ed.biome));
   const ok=len>=180;
-  $('#edInfo').innerHTML=(P.length?`${P.length} points · ${Math.round(len)} m${ok?'':' · needs at least 180 m'}<br>`:'')+'Click to add a point (green is the start). Drag a point to move it. Click a point to paint it with the chosen surface. Right-click a point to delete it. Drag empty space to pan, scroll to zoom. Where the road crosses itself, one part becomes a bridge.';
+  $('#edInfo').innerHTML=(P.length?`${P.length} points · ${Math.round(len)} m${ok?'':' · needs at least 180 m'}<br>`:'')+(isTouch()?'Tap to add a point (green is the start). Drag a point to move it. Tap a point to paint it with the chosen surface. Hold a point to delete it. Drag empty space to pan, pinch to zoom.':'Click to add a point (green is the start). Drag a point to move it. Click a point to paint it with the chosen surface. Right-click a point to delete it. Drag empty space to pan, scroll to zoom.')+' Where the road crosses itself, one part becomes a bridge.';
   $('#edDrive').disabled=$('#edShare').disabled=!ok;
 }
 const dprPos=e=>[e.offsetX*(devicePixelRatio||1),e.offsetY*(devicePixelRatio||1)];
-const hitPoint=(sx,sy)=>ed.pts.findIndex(p=>{const [x,y]=toScreen(p[0],p[1]);return Math.hypot(x-sx,y-sy)<12*(devicePixelRatio||1)});
+const hitPoint=(sx,sy,r=12)=>{let hit=-1,best=r*(devicePixelRatio||1);ed.pts.forEach((p,i)=>{const [x,y]=toScreen(p[0],p[1]),d=Math.hypot(x-sx,y-sy);if(d<best){best=d;hit=i}});return hit};   // the nearest point within reach
+const zoomAt=(sx,sy,k)=>{const [wx,wz]=toWorld(sx,sy);ed.s=clamp(ed.s*k,0.08,4);const [nx,nz]=toWorld(sx,sy);ed.vx+=wx-nx;ed.vz+=wz-nz};
+const edTouch=new Map(); let edHold=0;   // fingers on the map: two of them pinch and pan, one held still on a point deletes it
+const pinch=()=>{const [a,b]=[...edTouch.values()];return{x:(a[0]+b[0])/2,y:(a[1]+b[1])/2,d:Math.max(1,Math.hypot(a[0]-b[0],a[1]-b[1]))}};
 edCanvas.addEventListener('contextmenu',e=>e.preventDefault());
 edCanvas.addEventListener('pointerdown',e=>{
-  const [sx,sy]=dprPos(e), hit=hitPoint(sx,sy);
+  const touch=e.pointerType==='touch', [sx,sy]=dprPos(e), hit=hitPoint(sx,sy,touch?22:12);
+  clearTimeout(edHold);
+  if(touch){edTouch.set(e.pointerId,[sx,sy]);if(edTouch.size>1){edCanvas.setPointerCapture(e.pointerId);ed.drag=null;return}}
   if(e.button===2){if(hit>=0){ed.pts.splice(hit,1);saveDraft();drawEditor()}return}
   edCanvas.setPointerCapture(e.pointerId);
   ed.drag={hit,sx,sy,moved:false,vx:ed.vx,vz:ed.vz};
+  if(touch&&hit>=0){const d=ed.drag;edHold=setTimeout(()=>{if(ed.drag!==d||d.moved)return;ed.drag=null;ed.pts.splice(hit,1);saveDraft();drawEditor()},550)}
 });
 edCanvas.addEventListener('pointermove',e=>{
+  if(edTouch.has(e.pointerId)){
+    const two=edTouch.size===2, a=two&&pinch(); edTouch.set(e.pointerId,dprPos(e));
+    if(two){const b=pinch();ed.vx+=(b.x-a.x)/ed.s;ed.vz+=(b.y-a.y)/ed.s;zoomAt(b.x,b.y,b.d/a.d);drawEditor();return}
+  }
   if(!ed.drag)return; const [sx,sy]=dprPos(e), d=ed.drag;
-  if(Math.hypot(sx-d.sx,sy-d.sy)>5*(devicePixelRatio||1))d.moved=true;
+  if(Math.hypot(sx-d.sx,sy-d.sy)>(e.pointerType==='touch'?10:5)*(devicePixelRatio||1))d.moved=true;
   if(!d.moved)return;
   if(d.hit>=0){const [x,z]=toWorld(sx,sy);ed.pts[d.hit][0]=Math.round(x);ed.pts[d.hit][1]=Math.round(z)}
   else{ed.vx=d.vx+(sx-d.sx)/ed.s;ed.vz=d.vz+(sy-d.sy)/ed.s}
   drawEditor();
 });
+edCanvas.addEventListener('pointercancel',e=>{clearTimeout(edHold);edTouch.delete(e.pointerId);ed.drag=null;saveDraft()});
 edCanvas.addEventListener('pointerup',e=>{
+  clearTimeout(edHold); edTouch.delete(e.pointerId);
   const d=ed.drag; ed.drag=null; if(!d)return;
   if(!d.moved){
     if(d.hit>=0)ed.pts[d.hit][2]=ed.brush;
@@ -1561,7 +1605,7 @@ edCanvas.addEventListener('pointerup',e=>{
   }
   saveDraft(); drawEditor();
 });
-edCanvas.addEventListener('wheel',e=>{e.preventDefault();const [sx,sy]=dprPos(e),[wx,wz]=toWorld(sx,sy);ed.s=clamp(ed.s*Math.exp(-e.deltaY*0.0015),0.08,4);const [nx,nz]=toWorld(sx,sy);ed.vx+=wx-nx;ed.vz+=wz-nz;drawEditor()},{passive:false});
+edCanvas.addEventListener('wheel',e=>{e.preventDefault();zoomAt(...dprPos(e),Math.exp(-e.deltaY*0.0015));drawEditor()},{passive:false});
 document.querySelectorAll('[data-brush]').forEach(b=>b.onclick=()=>{ed.brush=+b.dataset.brush;drawEditor()});
 document.querySelectorAll('[data-biome]').forEach(b=>b.onclick=()=>{ed.biome=+b.dataset.biome;saveDraft();drawEditor()});
 $('#edUndo').onclick=()=>{ed.pts.pop();saveDraft();drawEditor()};
@@ -1600,7 +1644,7 @@ function frame(now){
     const capped=jit<0.003&&[1/30,1/20].some(c=>Math.abs(mean-c)<0.0025);$('#fps').textContent=Math.round(fps)+' FPS · '+quality.toUpperCase()+(resScale<1?' · '+Math.round(resScale*100)+'% res':'');fpsN=fpsT=fpsT2=0;
     // if the computer can't keep up while racing, drop to low quality once rather than stutter
     slow=state==='race'&&fps<40&&!capped?slow+1:0;
-    if(state==='race'&&!capped){const r=fps<45?Math.max(0.6,resScale-0.1):fps>57?Math.min(1,resScale+0.05):resScale;if(r!==resScale){resScale=r;applyRes()}} if(slow>=6&&quality==='high'&&!autoDropped){autoDropped=true;setQuality('low');say('Graphics set to LOW for smoothness · Q to change',3)}
+    if(state==='race'&&!capped){const r=fps<45?Math.max(0.6,resScale-0.1):fps>57?Math.min(1,resScale+0.05):resScale;if(r!==resScale){resScale=r;applyRes()}} if(slow>=6&&quality==='high'&&!autoDropped){autoDropped=true;setQuality('low');say('Graphics set to LOW for smoothness'+(isTouch()?'':' · Q to change'),3)}
     else if(slow>=10&&(quality==='low'||quality==='lite')&&fps<30&&!autoDropped2){autoDropped2=true;say('Still slow: '+(LITE?'MINIMUM':'LITE')+' graphics from the next menu',4)}}
   const inp=readInput(), H=1/120;
   windU.value=now/1000; animateCrowd(now/1000); animateBirds(now/1000); animateSnow(now/1000); animateRain(now/1000); lightning(t/1000,dt); speedBlur.uniforms.uStr.value=state==='race'?clamp((Math.hypot(car.vx,car.vz)-14)/30,0,1)*0.022:0;
