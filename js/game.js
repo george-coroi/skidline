@@ -1358,27 +1358,19 @@ addEventListener('keyup',e=>keys[e.code]=false);
 addEventListener('blur',()=>{for(const k in keys)keys[k]=false;fingers.clear();readFingers()});
 // ---------- touch controls ----------
 // shown from the start on tablets and phones, and on any other screen once it is touched; a driving key or a controller hides them.
-// Every finger is tracked by itself, so steering and pedals work together and a thumb can slide from one pedal to the next
-const fingers=new Map(), pad={steer:0,gas:0,brake:0,hand:false}, isTouch=()=>document.body.classList.contains('touch'), setTouch=on=>{if(on!==isTouch())document.body.classList.toggle('touch',on)};
+// Every finger is tracked by itself, so steering and pedals work together and a thumb can slide from one button to the next
+const fingers=new Map(), pad={steer:0,gas:0,brake:0}, isTouch=()=>document.body.classList.contains('touch'), setTouch=on=>{if(on!==isTouch())document.body.classList.toggle('touch',on)};
 function readFingers(){
   const inside=(id,m,p)=>{const r=$(id).getBoundingClientRect();return p.x>r.left-m&&p.x<r.right+m&&p.y>r.top-m&&p.y<r.bottom+m};
-  pad.steer=pad.gas=pad.brake=0; pad.hand=false;
-  for(const p of fingers.values()){
-    if(p.steer){const r=$('#tSteer').getBoundingClientRect(),k=(p.x-r.left-r.width/2)/(r.width*0.36);pad.steer=Math.abs(k)<0.08?0:clamp(-k,-1,1)}   // full lock before the edge of the pad; + is left
-    else if(inside('#tGas',6,p))pad.gas=1; else if(inside('#tBrake',6,p))pad.brake=1; else if(inside('#tHand',6,p))pad.hand=true;
-  }
-  $('#tKnob').style.transform=`translateX(${-pad.steer*$('#tSteer').clientWidth*0.36}px)`;
-  $('#tGas').classList.toggle('on',!!pad.gas); $('#tBrake').classList.toggle('on',!!pad.brake); $('#tHand').classList.toggle('on',pad.hand);
+  const held=id=>[...fingers.values()].some(p=>inside(id,6,p)), on={tLeft:held('#tLeft'),tRight:held('#tRight'),tGas:held('#tGas'),tBrake:held('#tBrake')};
+  pad.steer=on.tLeft-on.tRight; pad.gas=+on.tGas; pad.brake=+on.tBrake;   // + is left
+  for(const id in on)$('#'+id).classList.toggle('on',on[id]);
 }
 $('#touch').addEventListener('touchstart',e=>e.preventDefault(),{passive:false});   // no text selection, magnifier or late click
 addEventListener('pointerdown',e=>{
   if(e.pointerType==='touch'){setTouch(true);if(state==='count'&&race.intro>0&&race.intro<INTRO-0.6)race.intro=0}   // a tap skips the fly-in
   if(!$('#touch').contains(e.target))return;
-  const act=e.target.dataset.act;
-  if(act==='cam'){camMode^=1;store.set('cam',camMode)}
-  else if(act==='reset'){if(state==='race')resetCar()}
-  else if(act==='menu')(track?.custom&&fromEditor?openEditor:showMenu)();
-  else{fingers.set(e.pointerId,{x:e.clientX,y:e.clientY,steer:$('#tSteer').contains(e.target)});readFingers()}
+  fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});readFingers();
 });
 addEventListener('pointermove',e=>{const p=fingers.get(e.pointerId);if(p){p.x=e.clientX;p.y=e.clientY;readFingers()}});
 for(const ev of['pointerup','pointercancel'])addEventListener(ev,e=>{if(fingers.delete(e.pointerId))readFingers()});
@@ -1395,7 +1387,7 @@ function readInput(){
   let steer=0,throttle=0,brake=0,hand=!!keys.Space;
   if(keys.ArrowLeft||keys.KeyA)steer+=1; if(keys.ArrowRight||keys.KeyD)steer-=1;   // +steer turns left on screen
   if(keys.ArrowUp||keys.KeyW)throttle=1; if(keys.ArrowDown||keys.KeyS)brake=1;
-  if(pad.steer)steer=pad.steer; throttle=Math.max(throttle,pad.gas); brake=Math.max(brake,pad.brake); hand||=pad.hand;
+  if(pad.steer)steer=pad.steer; throttle=Math.max(throttle,pad.gas); brake=Math.max(brake,pad.brake);
   const gp=navigator.getGamepads?.()[0];
   if(gp){
     if(!fingers.size&&(Math.abs(gp.axes[0]||0)>0.3||gp.buttons.some(b=>b.pressed)))setTouch(false);

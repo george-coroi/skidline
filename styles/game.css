@@ -145,7 +145,7 @@ kbd{justify-self:start;font:inherit;font-size:11px;font-weight:700;font-stretch:
 }
 @keyframes fade{from{opacity:0}}
 
-/* touch controls: steering pad on the left, pedals on the right; the map and speed move out from under the thumbs */
+/* touch controls: steering buttons on the left, pedals on the right; the map and speed move out from under the thumbs */
 html{touch-action:manipulation;-webkit-text-size-adjust:100%}
 body{overscroll-behavior:none}
 body>canvas,#touch,#edCanvas{touch-action:none}
@@ -155,18 +155,14 @@ body>canvas,#touch,#edCanvas{touch-action:none}
 .touch .touchnote{display:block}.touch .keys{display:none}
 .touch #hud.on~#touch{display:block}
 #touch{--b:calc(24px + env(safe-area-inset-bottom));--l:calc(28px + env(safe-area-inset-left));--r:calc(28px + env(safe-area-inset-right));--p:min(118px,20vw)}
-#tSteer,.tpad,#tTop button{position:absolute;background:#0d0e0c73;border:1px solid #f2eee640;color:var(--ink);font-weight:700;font-stretch:var(--narrow);letter-spacing:.12em;text-transform:uppercase}
-#tSteer{position:fixed;left:var(--l);bottom:var(--b);width:min(270px,40vw);height:min(130px,24vw);border-radius:18px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:26px}
-#tSteer i{font-style:normal;opacity:.75;pointer-events:none}
-#tKnob{position:absolute;left:calc(50% - 26px);top:calc(50% - 26px);width:52px;height:52px;border-radius:50%;background:#f2eee6b3;pointer-events:none}
+.tpad{background:#0d0e0c73;border:1px solid #f2eee640;color:var(--ink);font-weight:700;font-stretch:var(--narrow);letter-spacing:.12em;text-transform:uppercase}
 .tpad{position:fixed;width:var(--p);display:grid;place-items:center;border-radius:18px;font-size:13px}
 #tGas{right:var(--r);bottom:var(--b);height:calc(var(--p)*1.35)}
 #tBrake{right:calc(var(--r) + var(--p) + 12px);bottom:var(--b);height:var(--p)}
-#tHand{right:var(--r);bottom:calc(var(--b) + var(--p)*1.35 + 12px);height:calc(var(--p)*.7);font-size:11px;letter-spacing:.06em}
+#tLeft,#tRight{bottom:var(--b);height:calc(var(--p)*1.1);font-size:30px}
+#tLeft{left:var(--l)}
+#tRight{left:calc(var(--l) + var(--p) + 12px)}
 .tpad.on{background:var(--accent);border-color:var(--accent);color:#14110d}
-#tTop{position:fixed;right:var(--r);top:calc(104px + env(safe-area-inset-top));display:flex;gap:8px}
-#tTop button{position:static;height:44px;padding:0 14px;border-radius:12px;font-size:12px}
-#tTop button:active{background:var(--accent);color:#14110d}
 .touch .hud{top:env(safe-area-inset-top);left:env(safe-area-inset-left);right:env(safe-area-inset-right);bottom:env(safe-area-inset-bottom)}
 .touch #map{bottom:auto;top:64px}
 .touch #speed{right:auto;left:50%;transform:translateX(-50%);bottom:44px;text-align:center;font-size:46px}
@@ -175,5 +171,5 @@ body>canvas,#touch,#edCanvas{touch-action:none}
 .touch .edbar{top:calc(16px + env(safe-area-inset-top))}.touch .edbar .btn{padding:13px 14px}
 .touch .seg button,.touch .cartype .seg button{padding-top:13px;padding-bottom:13px}
 .touch .sw{width:34px;height:34px}
-@media (max-width:760px){.touch .card{padding-top:24px;padding-bottom:calc(28px + env(safe-area-inset-bottom))}.touch #speed{font-size:34px}.touch #map{top:104px}#tTop{top:calc(100px + env(safe-area-inset-top))}#tTop button{padding:0 10px;font-size:11px}}
-@media (max-width:500px){.touch #speed,.touch #surface{left:14px;transform:none;text-align:left}.touch #speed{bottom:calc(24vw + 58px)}.touch #surface{bottom:calc(24vw + 36px)}#touch{--l:14px;--r:14px}#tHand{font-size:9px}.tpad{font-size:11px}}
+@media (max-width:760px){.touch .card{padding-top:24px;padding-bottom:calc(28px + env(safe-area-inset-bottom))}.touch #speed{font-size:34px}.touch #map{top:104px}}
+@media (max-width:500px){.touch #speed,.touch #surface{left:14px;transform:none;text-align:left}.touch #speed{bottom:calc(24vw + 58px)}.touch #surface{bottom:calc(24vw + 36px)}#touch{--l:14px;--r:14px}#tBrake,#tGas{font-size:11px}}

@@ -23,9 +23,8 @@
 
 <!-- touch controls: shown on touchscreens while the HUD is on (see "touch controls" in game.js) -->
 <div id="touch">
-  <div id="tSteer"><i>◀&#xFE0E;</i><b id="tKnob"></b><i>▶&#xFE0E;</i></div>
-  <div class="tpad" id="tHand">Handbrake</div><div class="tpad" id="tBrake">Brake</div><div class="tpad" id="tGas">Throttle</div>
-  <div id="tTop"><button data-act="cam">Camera</button><button data-act="reset">Reset +5 s</button><button data-act="menu">Menu</button></div>
+  <div class="tpad" id="tLeft" aria-label="Steer left">◀&#xFE0E;</div><div class="tpad" id="tRight" aria-label="Steer right">▶&#xFE0E;</div>
+  <div class="tpad" id="tBrake">Brake</div><div class="tpad" id="tGas">Throttle</div>
 </div>
 
 <div id="busy" role="status">Building the stage…</div><div id="intro"></div><div id="finishFlash"></div>
@@ -44,7 +43,7 @@
   <div class="cartype"><span>Type</span><div class="seg" data-set="car"><button data-v="rally">Rally</button><button data-v="buggy">Buggy</button><button data-v="truck">Truck</button></div></div>
   <div class="keys"><kbd>WASD</kbd><span>Drive (or arrows)</span><kbd>Space</kbd><span>Handbrake</span><kbd>R</kbd><span>Back on road, +5 s</span><kbd>C</kbd><span>Camera</span>
     <kbd>M</kbd><span>Sound</span><kbd>Q</kbd><span>Graphics quality</span><kbd>Esc</kbd><span>Menu</span></div>
-  <p class="note touchnote">Slide your left thumb on the pad to steer. Throttle, brake and handbrake are on the right.</p>
+  <p class="note touchnote">Steer with the arrows on the left. Throttle and brake are on the right.</p>
   <p class="note">Controllers work too. Trees and rocks are solid.</p>
 </div></div>
 
