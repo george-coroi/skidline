@@ -48,7 +48,7 @@ Skidline is an original rally game made with three.js. Every stage is built from
 | `Q` | Graphics quality |
 | `Esc` | Menu |
 
-**Ultra** graphics (Settings > Graphics) has its own film look: a low evening sun, ridged snow with pressed-in tracks and icy patches, ploughed snow banks, denser pines, snow that builds up on the car, headlight beams at night and motion blur. It starts in the low chase camera and needs a good graphics card.
+**Ultra** graphics (Settings > Graphics) has its own film look: a low evening sun with sunbeams, carved and icy snow, ploughed banks, sharp snowy mountains, needle-branched pines, lakes that mirror the scene, snow that builds up on the car, headlight beams and motion blur. It starts in the low chase camera and needs a good graphics card.
 
 Controllers work too. Trees and rocks are solid.
 
