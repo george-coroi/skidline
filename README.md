@@ -48,6 +48,8 @@ Skidline is an original rally game made with three.js. Every stage is built from
 | `Q` | Graphics quality |
 | `Esc` | Menu |
 
+**Ultra** graphics (Settings > Graphics) has its own film look: a low evening sun, ridged snow with pressed-in tracks and icy patches, ploughed snow banks, denser pines, snow that builds up on the car, headlight beams at night and motion blur. It starts in the low chase camera and needs a good graphics card.
+
 Controllers work too. Trees and rocks are solid.
 
 On an iPad or another touchscreen, controls appear on the screen: left and right steering buttons, a brake and a throttle. In the track editor, pinch to zoom and hold a point to delete it. In Safari, Share > Add to Home Screen opens the game without the address bar.

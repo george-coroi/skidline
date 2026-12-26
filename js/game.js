@@ -190,6 +190,7 @@ const firstQuality=()=>{if(TOUCH)return 'lite';try{const g=document.createElemen
   return (/Intel(?!.*Arc)|Radeon(\(TM\))? Graphics|Vega/i.test(r)||(navigator.hardwareConcurrency||8)<=4)?'lite':'high'}catch{return 'high'}};
 let quality=new URLSearchParams(location.search).get('gfx')||store.get('quality')||firstQuality();
 const ULTRA=quality==='minimum', LITE=ULTRA||quality==='lite', isHi=()=>quality==='high'||quality==='ultra';   // the ULTRA name means MINIMUM inside the code (history); the ULTRA setting is quality==='ultra'   // ULTRA: LITE plus no shadows or smoothing, simple lighting, lower resolution, shorter view, fewer plants (the first LITE, kept just in case)
+const RICH=quality==='ultra';   // the film look: relief in the snow, snow banks, a low evening sun (switching to or from ULTRA reloads the page, so this never changes)
 const renderer=new THREE.WebGLRenderer({antialias:!ULTRA,powerPreference:'high-performance'});
 renderer.setPixelRatio(ULTRA?0.7:LITE?1:Math.min(devicePixelRatio,1.5)); renderer.setSize(innerWidth,innerHeight);   // 2x pixel ratio was the biggest GPU cost
 renderer.shadowMap.enabled=!ULTRA; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
@@ -199,14 +200,16 @@ const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(50,innerWidth/
 // golden hour: a low, warm sun for long shadows, and a cool sky fill so the shade stays blue rather than grey
 // colour looks, picked with ?look=name: sun colour and strength, sky fill, exposure, then the final grade (saturation, contrast, warmth, vignette, lifted shadows)
 // also the sky: gold = warm haze at the horizon, hz = horizon tint [colour, amount], top = sky overhead tint, fog = how far you see (x)
+const SUN_AT=new THREE.Vector3(-70,RICH?27:52,62).normalize();   // ULTRA: a lower sun, so shadows cross the road
 const LOOKS={now:{sun:0xffc68a,si:3.1,hemi:0.35,exp:1,sat:0.94,con:0.12,warm:1,vig:0.42,lift:0,gold:0.3,fog:1},
   daylight:{sun:0xfff3e2,si:3.8,hemi:0.6,exp:1.1,sat:1.12,con:0.12,warm:0.2,vig:0.2,lift:0,gold:0.08,hz:[0xbfdcf2,0.45],top:[0x3f86d8,0.6],fog:1.7},
   vivid:{sun:0xffe6c4,si:3.6,hemi:0.5,exp:1.08,sat:1.35,con:0.2,warm:0.4,vig:0.25,lift:0,gold:0.15,hz:[0xa8d4f0,0.35],top:[0x2f7fe0,0.7],fog:1.8},
   pastel:{sun:0xfff4e6,si:3.0,hemi:0.8,exp:1.22,sat:0.85,con:0,warm:0.4,vig:0.1,lift:0.06,gold:0.2,hz:[0xf2e6f0,0.35],top:[0x9cc3ec,0.4],fog:1.2},
   sunset:{sun:0xff9a52,si:3.6,hemi:0.4,exp:1.0,sat:1.12,con:0.14,warm:2.2,vig:0.4,lift:0.01,gold:0.7,hz:[0xffb070,0.35],top:[0x5b7fb8,0.3],fog:1.1},
   crisp:{sun:0xeef4ff,si:3.3,hemi:0.6,exp:1.12,sat:1.0,con:0.1,warm:-0.6,vig:0.2,lift:0.02,gold:0,hz:[0xd7e6f5,0.5],top:[0x6a9ad6,0.4],fog:1.4},
-  moody:{sun:0xffd9ad,si:3.2,hemi:0.45,exp:1.0,sat:0.92,con:0.32,warm:0.7,vig:0.55,lift:0.03,gold:0.35,hz:[0xb9c2c4,0.4],top:[0x56708c,0.5],fog:0.9}};
-const LOOK=LOOKS[new URLSearchParams(location.search).get('look')]??LOOKS.pastel;   // pastel is the default look: light and airy
+  moody:{sun:0xffd9ad,si:3.2,hemi:0.45,exp:1.0,sat:0.92,con:0.32,warm:0.7,vig:0.55,lift:0.03,gold:0.35,hz:[0xb9c2c4,0.4],top:[0x56708c,0.5],fog:0.9},
+  film:{sun:0xffbe85,si:4.9,hemi:0.5,exp:0.97,sat:0.97,con:0.32,warm:0.9,vig:0.55,lift:0.01,gold:0.42,hz:[0xe9c9bd,0.4],top:[0x4f80c0,0.65],fog:1.35}};
+const LOOK=LOOKS[new URLSearchParams(location.search).get('look')]??(RICH?LOOKS.film:LOOKS.pastel);   // pastel is the default look: light and airy
 const hemi=new THREE.HemisphereLight(0xa9c6ff,0x444444,LOOK.hemi);   // not added to the scene: fill light comes from the sky environment map
 const sun=new THREE.DirectionalLight(LOOK.sun,LOOK.si); scene.add(sun,sun.target);
 const GOLD=new THREE.Color(0xffcf9a);
@@ -222,7 +225,7 @@ flagMat.onBeforeCompile=s=>{s.uniforms.uTime=windU;s.vertexShader='uniform float
   '#include <begin_vertex>\nfloat ph=0.;\n#ifdef USE_INSTANCING\nph=instanceMatrix[3].x*0.3+instanceMatrix[3].z*0.2;\n#endif\ntransformed.z+=sin(uTime*7.+position.x*5.+ph)*0.1*position.x;')};
 flagMat.customProgramCacheKey=()=>'flag';
 // gradient sky dome and a ring of far hills; both follow the camera so they always look infinitely far away
-const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:{uNight:{value:0},top:{value:new THREE.Color()},bottom:{value:new THREE.Color()},sunD:{value:new THREE.Vector3(-70,52,62).normalize()},glow:{value:new THREE.Color(0xffc68a)},uTime:windU},
+const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:{uNight:{value:0},top:{value:new THREE.Color()},bottom:{value:new THREE.Color()},sunD:{value:SUN_AT.clone()},glow:{value:new THREE.Color(0xffc68a)},uTime:windU},
   vertexShader:'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   // gradient plus a soft glow and a bright disc around the sun, and soft clouds: noise on a flat cloud deck, warm on the sun side, thinning to the horizon, drifting slowly
   fragmentShader:'uniform float uNight;uniform vec3 top;uniform vec3 bottom;uniform vec3 sunD;uniform vec3 glow;uniform float uTime;varying vec3 d;'+
@@ -240,7 +243,7 @@ function updateEnvironment(){   // reflections and soft sky light come from the 
   envRT?.dispose(); envRT=pmrem.fromScene(envScene,0,0.1,500); scene.environment=envRT.texture;
 }
 const sky=new THREE.Mesh(new THREE.SphereGeometry(1000,32,16),skyMat); sky.renderOrder=-2; if(LITE)sky.scale.setScalar(ULTRA?0.5:0.75); sky.frustumCulled=false; scene.add(sky);
-const hillsMat=new THREE.MeshBasicMaterial({vertexColors:true,fog:false,depthWrite:false}); let hills=null;
+const hillsMat=new THREE.MeshBasicMaterial({vertexColors:true,fog:false,depthWrite:false,side:RICH?THREE.DoubleSide:THREE.FrontSide}); let hills=null;
 // two rings for depth: a pale far range, then a lower, darker near range drawn over it; each fades into the haze at its foot
 function makeHills(biome,r,horizon,night){
   if(hills){scene.remove(hills);hills.geometry.dispose()}
@@ -261,9 +264,26 @@ function makeHills(biome,r,horizon,night){
   hillH.length=0;
 }
 const hillH=[];
+// ULTRA Alpine: a ring of real ridged mountains, snow on the ledges and bare rock on the steep faces, lit by the same sun
+function makePeaks(horizon,seed){
+  const N=420,K=22,no=perlin(seed),pos=[],col=[],idx=[],H=new Float32Array((N+1)*K),at=(i,k)=>H[k*(N+1)+(i+N)%N];
+  const ridge=(x,z)=>{let v=0,a=1,f=1,w=1;for(let o=0;o<5;o++){const q=1-Math.min(1,Math.abs(no(x*f+o*7,z*f-o*3))*1.9);v+=q*q*a*w;w=clamp(q*1.4,0,1);a*=0.5;f*=2.1}return v};
+  const R=k=>560+k/(K-1)*420, P=(i,k)=>{const a=i/N*Math.PI*2;return[Math.sin(a)*R(k),Math.cos(a)*R(k)]};
+  for(let k=0;k<K;k++)for(let i=0;i<=N;i++){const [x,z]=P(i,k),t=k/(K-1);H[k*(N+1)+i]=-25+Math.pow(t,1.15)*(35+ridge(x/330+5,z/330)*125)}
+  const rock=new THREE.Color(0x747684),snow=new THREE.Color(0xe8edf6),shadeC=new THREE.Color(0x6a80ad),sunC2=new THREE.Color(LOOK.sun),n=new THREE.Vector3(),u=new THREE.Vector3(),v=new THREE.Vector3(),c=new THREE.Color(),lit=new THREE.Color();
+  for(let k=0;k<K;k++)for(let i=0;i<=N;i++){
+    const [x,z]=P(i,k),[xa,za]=P(i-1,k),[xb,zb]=P(i+1,k),k0=Math.max(k-1,0),k1=Math.min(k+1,K-1),[xc,zc]=P(i,k0),[xd,zd]=P(i,k1),y=at(i,k);
+    u.set(xb-xa,at(i+1,k)-at(i-1,k),zb-za); v.set(xd-xc,at(i,k1)-at(i,k0),zd-zc); n.crossVectors(v,u).normalize(); if(n.y<0)n.negate();
+    c.copy(rock).lerp(snow,clamp((n.y-0.5+no(x/28,z/28)*0.35)*2.4+0.1,0,1));
+    lit.copy(shadeC).multiplyScalar(0.8).add(sunC2.clone().multiplyScalar(Math.max(0,n.dot(SUN_AT))*1.25)); c.multiply(lit).lerp(horizon,clamp(0.5+(20-y)/70,0.5,1));
+    pos.push(x,y,z); col.push(c.r,c.g,c.b)}
+  for(let k=K-2;k>=0;k--)for(let i=0;i<N;i++){const q=k*(N+1)+i;idx.push(q,q+1,q+N+1,q+1,q+N+2,q+N+1)}   // far rows first: they draw without the depth buffer, nearer ridges over farther ones
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.setIndex(idx);
+  hills.geometry.dispose();hills.geometry=g;
+}
 sun.castShadow=true; const SHADOW_RES=LITE?1024:quality==='ultra'?4096:2048; sun.shadow.mapSize.set(SHADOW_RES,SHADOW_RES); sun.shadow.bias=-0.0002; sun.shadow.normalBias=0.06;   // normalBias stops striped "shadow acne"
 const SHADOW_HALF=LITE?55:90; Object.assign(sun.shadow.camera,{left:-SHADOW_HALF,right:SHADOW_HALF,top:SHADOW_HALF,bottom:-SHADOW_HALF,near:10,far:320});   // LITE: a smaller box near the car at about the same sharpness, half the shadow drawing
-const sunDir=new THREE.Vector3(-70,52,62).normalize(), sunX=new THREE.Vector3().crossVectors(new THREE.Vector3(0,1,0),sunDir).normalize(), sunY=new THREE.Vector3().crossVectors(sunDir,sunX), sunC=new THREE.Vector3();
+const sunDir=SUN_AT.clone(), sunX=new THREE.Vector3().crossVectors(new THREE.Vector3(0,1,0),sunDir).normalize(), sunY=new THREE.Vector3().crossVectors(sunDir,sunX), sunC=new THREE.Vector3();
 // below HIGH the sun's shadow is drawn once and reused until the car has moved ~15 m (the car itself gets a soft blob instead)
 let sunLast=null;
 function placeSun(x,y,z){
@@ -285,6 +305,9 @@ const bloom=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),0.22,0
 const speedBlur=new ShaderPass({uniforms:{tDiffuse:{value:null},uStr:{value:0}},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader:'uniform sampler2D tDiffuse;uniform float uStr;varying vec2 vUv;void main(){vec4 c=texture2D(tDiffuse,vUv);if(uStr<=0.){gl_FragColor=c;return;}'+
   'vec2 d=vUv-vec2(.5,.45);float m=smoothstep(.42,.85,length(d*vec2(1.5,1.)));vec4 a=c;for(int i=1;i<6;i++)a+=texture2D(tDiffuse,vUv-d*uStr*m*float(i)/5.);a/=6.;a.rgb*=1.-m*uStr*4.;gl_FragColor=a;}'});
+// ULTRA: a longer blur that streams out from the vanishing point; the car and the road ahead stay sharp. The small per-pixel offset hides the steps
+if(RICH)speedBlur.material.fragmentShader='uniform sampler2D tDiffuse;uniform float uStr;varying vec2 vUv;void main(){vec4 c=texture2D(tDiffuse,vUv);if(uStr<=0.){gl_FragColor=c;return;}'+
+  'vec2 d=vUv-vec2(.5,.56),e=vUv-vec2(.5,.42);float m=smoothstep(.2,.62,length(e*vec2(1.25,1.)));float j=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);vec3 a=vec3(0.);for(int i=0;i<14;i++)a+=min(texture2D(tDiffuse,vUv-d*uStr*2.6*m*(float(i)+j)/14.).rgb,vec3(6.));gl_FragColor=vec4(a/14.,c.a);}';
 composer.addPass(speedBlur);
 composer.addPass(new OutputPass());
 // final grade, so the whole frame reads as one look: gentle contrast curve, warm highlights, cool shadows, soft vignette
@@ -293,7 +316,7 @@ const grade=new ShaderPass({uniforms:{tDiffuse:{value:null},uSat:{value:LOOK.sat
   'c+=(vec3(.03,.012,-.025)*l+vec3(-.01,.004,.02)*(1.-l))*uWarm;vec2 q=vUv-.5;c*=1.-dot(q,q)*uVig;gl_FragColor=vec4(clamp(c,0.,1.),1.);}'}); composer.addPass(grade);
 if(LITE)composer.setSize(1,1);   // LITE/MINIMUM never use the effects: keep their buffers tiny (built-in graphics take this memory from the computer's RAM)
 let blobShadow=null;
-function carShadow(){if(!blobShadow)return;const hi=isHi();carRoot.traverse(o=>{if(o.isMesh&&o!==blobShadow)o.castShadow=hi});blobShadow.visible=!hi;sun.shadow.autoUpdate=hi;sun.shadow.needsUpdate=true}
+function carShadow(){if(!blobShadow)return;const hi=isHi();carRoot.traverse(o=>{if(o.isMesh&&o!==blobShadow&&!shafts.includes(o))o.castShadow=hi});blobShadow.visible=!hi;sun.shadow.autoUpdate=hi;sun.shadow.needsUpdate=true}
 function setQuality(q){store.set('quality',q);if(q!==quality&&(LITE||q==='lite'||q==='minimum'||q==='ultra'||quality==='ultra')){const u=new URL(location);u.searchParams.delete('gfx');location.href=u;return}   // LITE changes how the stage is built, so reload
   quality=q;gtao.enabled=bloom.enabled=isHi();beam.castShadow=beam.visible&&isHi();carShadow();applyRes()}
 // dynamic resolution: when racing is slow, draw fewer pixels (down to 60%) and creep back up when there is room; the HUD is not affected
@@ -318,6 +341,56 @@ function detailTexture(seed,dots,size,contrast){
   const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return t;
 }
 const grassTex=detailTexture('grass',2600,1.6,90), gravelTex=detailTexture('gravel',1800,2.2,120);
+// ---------- ULTRA snow ----------
+// one tiling texture holds the snow's relief: slope in x and z (red, green), height (blue) and broad patches (alpha). Two sizes of it, one turned, never line up, so no repeat shows
+function snowTexture(){
+  const S=256,h=new Float32Array(S*S),b=new Float32Array(S*S),rn=rngFrom('snow'),sm=t=>t*t*(3-2*t);
+  const layer=(out,cells,amp)=>{const g=Float32Array.from({length:cells*cells},()=>rn());for(let y=0;y<S;y++)for(let x=0;x<S;x++){const u=x/S*cells,v=y/S*cells,i=Math.floor(u),j=Math.floor(v),a=sm(u-i),c=sm(v-j),i1=(i+1)%cells,j1=(j+1)%cells;
+    out[y*S+x]+=amp*((g[j*cells+i]*(1-a)+g[j*cells+i1]*a)*(1-c)+(g[j1*cells+i]*(1-a)+g[j1*cells+i1]*a)*c)}};
+  layer(h,8,0.45);layer(h,17,0.28);layer(h,37,0.16);layer(h,80,0.08);layer(b,4,0.55);layer(b,9,0.3);layer(b,21,0.15);
+  const d=new Uint8Array(S*S*4),B=v=>clamp(Math.round(v*255),0,255);
+  for(let y=0;y<S;y++)for(let x=0;x<S;x++){const q=y*S+x,gx=h[y*S+(x+1)%S]-h[y*S+(x+S-1)%S],gz=h[((y+1)%S)*S+x]-h[((y+S-1)%S)*S+x];d[q*4]=B(0.5+gx*5);d[q*4+1]=B(0.5+gz*5);d[q*4+2]=B(h[q]);d[q*4+3]=B(b[q])}
+  const t=new THREE.DataTexture(d,S,S);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=8;t.needsUpdate=true;return t;
+}
+const snowU=RICH?{uSnowT:{value:snowTexture()},uSunW:{value:SUN_AT},uDay:{value:1}}:null;
+// adds relief, icy patches and light through the snow to a ground material. ruts: the road, which carries its own snow amount and the distance to each wheel track
+function snowy(m,ruts){
+  m.defines={...m.defines,...(ruts?{RUTS:''}:{})}; m.customProgramCacheKey=()=>'snowy'+!!ruts;
+  m.onBeforeCompile=s=>{Object.assign(s.uniforms,snowU);
+    s.vertexShader='varying vec3 vWp;\n#ifdef RUTS\nattribute vec4 aRut;attribute float aSnow;varying vec4 vRut;varying float vSn;\n#endif\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvWp=(modelMatrix*vec4(position,1.)).xyz;\n#ifdef RUTS\nvRut=aRut;vSn=aSnow;\n#endif');
+    s.fragmentShader='uniform sampler2D uSnowT;uniform vec3 uSunW;uniform float uDay;varying vec3 vWp;float sN,sIce,sRut,sFar;vec4 sA,sB;\n#ifdef RUTS\nvarying vec4 vRut;varying float vSn;\n#endif\n'+s.fragmentShader
+    .replace('#include <map_fragment>',`
+      sA=texture2D(uSnowT,vWp.xz/7.); sB=texture2D(uSnowT,mat2(.8,.6,-.6,.8)*vWp.xz/23.); float big=texture2D(uSnowT,vWp.zx/61.).a;
+      sFar=smoothstep(150.,20.,distance(cameraPosition,vWp));
+      #ifdef RUTS
+      sN=smoothstep(.2,.8,vSn); vec2 rd=vRut.xy/.3; sRut=(exp(-rd.x*rd.x)+exp(-rd.y*rd.y))*sN;
+      sIce=smoothstep(.56,.68,big*.6+sB.a*.4+sRut*.05)*step(.99,vSn);
+      #else
+      sN=smoothstep(.3,.55,dot(vColor.rgb,vec3(.333))); sRut=0.; sIce=0.;
+      #endif
+      diffuseColor.rgb*=mix(texture2D(map,vMapUv).rgb,vec3(.8),sN);`)
+    .replace('#include <color_fragment>',`#include <color_fragment>
+      diffuseColor.rgb*=mix(1.,.8+.3*(sA.b*.6+sB.b*.5),sN);
+      diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.34,.4,.5),sRut*.85);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.3,.45,.58),sIce*.55);`)
+    .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+      roughnessFactor=mix(roughnessFactor,mix(.85,.62,sA.b),sN); roughnessFactor=mix(roughnessFactor,.42,sRut*.7); roughnessFactor=mix(roughnessFactor,.16,sIce);`)
+    .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+      {vec2 g=(sA.rg-.5)*.85; vec2 gb=(sB.rg-.5)*.5; gb=mat2(.8,-.6,.6,.8)*gb; g=(g*(1.-.75*sIce)*mix(.35,1.,sFar)+gb)*sN;
+      #ifdef RUTS
+      // each track is a groove with a small lip pushed up on both sides
+      vec2 q=vRut.xy/.3, sl=q*exp(-q*q)*(2.2-1.1*q*q); g+=vRut.zw*(sl.x+sl.y)*.8*sN*sFar;
+      #endif
+      normal=normalize(normal-mat3(viewMatrix)*vec3(g.x,0.,g.y));}`)
+    .replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+      // light through the snow: it brightens towards the sun, creeps round edges turned away from it, and shade fills with blue
+      {vec3 V=normalize(cameraPosition-vWp), Nw=normalize((vec4(normal,0.)*viewMatrix).xyz); float back=pow(max(dot(-V,normalize(vec3(uSunW.x,0.,uSunW.z))),0.),3.), nl=dot(Nw,uSunW);
+      float wrap=max((nl+.45)/1.45,0.)-max(nl,0.);
+      reflectedLight.directDiffuse*=1.+sN*uDay*back*vec3(.35,.22,.1);
+      reflectedLight.indirectDiffuse*=mix(vec3(1.),vec3(.8,.88,.98),sN*uDay);
+      reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(1.,.66,.5)*wrap*(.14+.3*back)*sN*uDay*(1.-sIce);}`)};
+  return m;
+}
 // soften a primitive: nudge its vertices by smooth noise, weld seams and recompute smooth normals
 function organic(geo,amt,seed){
   geo.deleteAttribute('uv'); geo.deleteAttribute('normal'); geo=mergeVertices(geo,1e-3); const p=geo.attributes.position;
@@ -349,7 +422,7 @@ function sceneryGeo(name,how){
 }
 const LOD_D=quality==='ultra'?320:180;   // metres from the car (not the camera: the intro camera starts far off, and the cached shadow must still get the near trees)
 let stage=null, track=null, obstacles=new Map(), fogTiles=[], lodPairs=[];   // fogTiles: scenery tiles skipped when wholly inside the fog (they'd draw as pure fog colour)
-const MUD=new THREE.Color(0x4a4434), SAND=new THREE.Color(0xe9c99a), REDROCK=new THREE.Color(0x9a4a2a);   // Canyon ground: pale sand and deep red sandstone
+const FROST=new THREE.Color(0x3d4644), MUD=new THREE.Color(0x4a4434), SAND=new THREE.Color(0xe9c99a), REDROCK=new THREE.Color(0x9a4a2a);   // Canyon ground: pale sand and deep red sandstone
 const sharedMat=new THREE.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:1});
 function buildStage(tr){
   sun.shadow.needsUpdate=true;   // new stage: redraw the cached shadow
@@ -365,10 +438,10 @@ function buildStage(tr){
   scene.background=horizon.clone(); scene.fog=night?new THREE.Fog(horizon,25,380):new THREE.Fog(horizon,120*LOOK.fog,560*LOOK.fog*(ULTRA?0.7:LITE?0.85:1));
   if(wx!=='clear'){scene.fog.near=wx==='fog'?6:wx==='storm'?10:night?18:40;scene.fog.far=wx==='fog'?125:wx==='storm'?170:night?240:300}
   camera.far=thick?scene.fog.far+30:night?420:ULTRA?520:LITE?800:1200; camera.updateProjectionMatrix(); sky.scale.setScalar(night?0.4:ULTRA?0.5:LITE?0.75:1); sky.visible=!thick;   // sky and hills stay inside the view
-  skyMat.uniforms.top.value.set(night?0x03081a:biome.top); if(LOOK.top&&!night)skyMat.uniforms.top.value.lerp(new THREE.Color(LOOK.top[0]),LOOK.top[1]); skyMat.uniforms.glow.value.set(night?0x7d93c9:LOOK.sun); skyMat.uniforms.bottom.value.copy(horizon); skyMat.uniforms.uNight.value=night?1:0; makeHills(biome,r,horizon,night);
+  skyMat.uniforms.top.value.set(night?0x03081a:biome.top); if(LOOK.top&&!night)skyMat.uniforms.top.value.lerp(new THREE.Color(LOOK.top[0]),LOOK.top[1]); skyMat.uniforms.glow.value.set(night?0x7d93c9:LOOK.sun); skyMat.uniforms.bottom.value.copy(horizon); skyMat.uniforms.uNight.value=night?1:0; makeHills(biome,r,horizon,night); if(RICH&&biome.name==='Alpine'&&!night)makePeaks(horizon,hashStr(tr.code+'/peaks'));
   if(wx!=='clear'){skyMat.uniforms.top.value.lerp(horizon,0.8);skyMat.uniforms.glow.value.copy(horizon)} hills.visible=!thick;
   sun.color.set(night?0x8fa6e0:LOOK.sun); sun.intensity=(night?1.5:LOOK.si)*(wx==='clear'?1:night?0.6:0.42); sun.castShadow=!night; if(ULTRA){hemi.intensity=night?0.35:LOOK.hemi+0.7;amb.intensity=night?0.1:0.6}
-  beam.visible=night; beam.castShadow=night&&isHi(); lampMat.color.set(0xfff4d6).multiplyScalar(night?2.2:1); dustMat.color.setScalar(night?0.3:1); birds.visible=!night;
+  beam.visible=night; beam.castShadow=night&&isHi(); lampMat.color.set(0xfff4d6).multiplyScalar(night?2.2:1); dustMat.color.setScalar(night?0.3:1); birds.visible=!night; if(RICH){grade.uniforms.uCon.value=night?LOOK.con*0.3:LOOK.con;snowU.uDay.value=night?0:wx==='clear'?1:0.35;shaftU.uAmt.value=night?1:thick?0.7:wx==='rain'?0.4:0}
   grade.uniforms.uLift.value=night?0:LOOK.lift; grade.uniforms.uVig.value=night?0.5:LOOK.vig; bloom.threshold=night?0.75:0.95; bloom.strength=night?0.45:0.22;   // lamps glow (HIGH)
   hemi.groundColor.set(biome.low).multiplyScalar(night?0.15:1); updateEnvironment(); renderer.toneMappingExposure=night?1.25:(biome.name==='Alpine'?0.98:1.18)*LOOK.exp; expBase=renderer.toneMappingExposure; snowOn=wx==='rain'?null:wx==='storm'?{...STORM,n:ULTRA?900:LITE?1600:SNOWN}:AIR[biome.name]; rainOn=wx==='rain'?(ULTRA?800:LITE?1500:RAINN):0;   // snow is bright already: less exposure keeps its shading instead of clipping to white
   const ground=new THREE.Color(biome.ground), lowC=new THREE.Color(biome.low), hiC=new THREE.Color(biome.hi), rockC=new THREE.Color(biome.rock), tmpCol=new THREE.Color(), dryC=hiC.clone().lerp(new THREE.Color(0xb9a46a),0.55);
@@ -445,7 +518,7 @@ function buildStage(tr){
   }
   const tg=new THREE.BufferGeometry(); tg.setAttribute('position',new THREE.BufferAttribute(tp,3)); tg.setAttribute('color',new THREE.BufferAttribute(tc,3));
   tg.setAttribute('uv',new THREE.BufferAttribute(tu,2)); tg.setIndex(ti); tg.computeVertexNormals();
-  const terrain=new THREE.Mesh(tg,new THREE.MeshStandardMaterial({vertexColors:true,map:grassTex,roughness:0.95})); terrain.receiveShadow=true; stage.add(terrain);
+  const terrain=new THREE.Mesh(tg,new THREE.MeshStandardMaterial({vertexColors:true,map:grassTex,roughness:0.95})); if(RICH&&biome.name==='Alpine')snowy(terrain.material); terrain.receiveShadow=true; stage.add(terrain);
   // height of the drawn ground at (x,z), from the same two triangles per cell the mesh uses. Scenery must use this, not the road
   // sample it was placed from: where the road passes close to another part of itself (the end of a loop, hairpins) the ground
   // follows the nearer road, and the two heights differ, which left trees and rocks floating or sunk
@@ -495,9 +568,15 @@ function buildStage(tr){
   const roadGeo=new THREE.BufferGeometry(); roadGeo.setAttribute('position',new THREE.Float32BufferAttribute(rp,3)); roadGeo.setAttribute('color',new THREE.Float32BufferAttribute(rc,3));
   roadGeo.setAttribute('uv',new THREE.Float32BufferAttribute(ru,2)); roadGeo.setIndex(ri); roadGeo.computeVertexNormals();
   const road=new THREE.Mesh(roadGeo,new THREE.MeshStandardMaterial({vertexColors:true,map:gravelTex,roughness:tr.weather==='rain'?0.5:0.88,color:tr.weather==='rain'?0xb0b0b0:0xffffff})); road.receiveShadow=true; stage.add(road);
+  const richSnow=RICH&&(biome.name==='Alpine'||surf.includes('snow'));
   // painted lines on tarmac: solid edge lines and a dashed centre line, laid just above the road surface (height from the same cross-section)
   const liftAt=o=>{o=Math.abs(o);for(let a=6;a<A-1;a++)if(o<=across[a+1])return lift[a]+(lift[a+1]-lift[a])*(o-across[a])/(across[a+1]-across[a]);return lift[A-1]};
   tr.liftAt=liftAt; const lineO=tr.lineO=lineOffsets(tr,i=>lim[0][i+EX],i=>lim[1][i+EX]);
+  if(richSnow){const rt=new Float32Array(M*A*4), sn=new Float32Array(M*A);
+    for(let j=0;j<M;j++)for(let a=0;a<A;a++){const q=j*A+a,i=clamp(j-EX,0,n),L=lim[across[a]>0?1:0][j],o=Math.sign(across[a])*Math.min(Math.abs(across[a]),L),s=surf[i];
+      for(const [k,o0] of[[0,-0.95],[1,0.95]])rt[q*4+k]=s==='snow'?o-(o0+0.25*Math.sin(j*0.013+o0)+lineO[i]):9;
+      rt[q*4+2]=etz[j];rt[q*4+3]=-etx[j]; sn[q]=shadeA[a]>0?+(s==='snow'):+(biome.name==='Alpine'&&!bridge[j])}
+    roadGeo.setAttribute('aRut',new THREE.BufferAttribute(rt,4)); roadGeo.setAttribute('aSnow',new THREE.BufferAttribute(sn,1)); snowy(road.material,true)}
   const lp=[],li=[];
   for(const [o0,dash] of [[-(W-0.6),false],[W-0.6,false],[0,true]]){let prev=-1;
     for(let j=EX;j<=EX+n;j++){
@@ -615,6 +694,25 @@ function buildStage(tr){
       if(!near(x,z,i))trees.push({x,y:groundY(x,z,0.8),z,s,sy:s*(0.8+r()*0.5),ry:r()*6.3,kind:r()<0.3?1:0,c:null});
     }
   }
+  if(RICH&&biome.name==='Alpine'){
+    // ULTRA: denser pines along the road, from their own random numbers so everything else on the stage stays where it is
+    const fr=rngFrom(tr.code+'/film');
+    for(let q=0;q<1500;q++){const i=Math.floor(fr()*n),sd=fr()<0.5?-1:1,o=W+9.5+fr()*fr()*48,x=px[i]+tz[i]*o*sd+(fr()-0.5)*3,z=pz[i]-tx[i]*o*sd+(fr()-0.5)*3,v=fr(),v2=fr(),ry=fr()*6.3;
+      if(near(x,z)||ds[gIdx(x,z)]<W+8.5||slopeAt(x,z)>0.75||wn(x/90,z/90)<-0.22||ponds.some(p=>Math.hypot(x-p.x,z-p.z)<p.r*1.4))continue;
+      const s=0.6+v*0.75;trees.push({x,y:groundY(x,z,0.8),z,s,sy:s*(0.95+v2*0.6),ry,kind:0,c:null,mid:true})}   // mid: the lighter model at any distance
+    // ploughed snow banks down both sides, lumpy, left out at bridges, crowds and where another part of the road passes close by
+    const bn=perlin(hashStr(tr.code+'/banks')), cols=[0.3,0.9,1.4,1.9,2.5,3.2,4,5,6.2], prof=[-0.3,0.12,0.6,0.95,1,0.8,0.5,0.2,-0.35], SUB=3, C=cols.length;
+    for(const sd of[-1,1]){const bp=[],bc=[],bu=[],bi=[],rows=n*SUB, ok=new Float32Array(rows+1);
+      for(let q=0;q<=rows;q++){const j=EX+q/SUB,a=Math.floor(j),k=Math.min(Math.round(q/SUB),n),x=px[k]+tz[k]*sd*(W+2.5),z=pz[k]-tx[k]*sd*(W+2.5);let g=!bridge[a]&&lim[sd>0?1:0][Math.min(a,M-1)]>W+6.5&&!zones.some(q=>Math.hypot(x-q.x,z-q.z)<q.r+2);
+        if(g){const cx=Math.floor(x/RG),cz=Math.floor(z/RG);for(let u=-1;u<=1&&g;u++)for(let v=-1;v<=1&&g;v++)for(const h of roadGrid.get((cx+u)+','+(cz+v))||[])if(Math.abs(h-k)>9&&Math.abs(h-k)<n-9&&Math.hypot(x-px[h],z-pz[h])<W+5){g=false;break}} ok[q]=g?1:0}
+      const soft=ok.map((_,q)=>{let m=1;for(let o=-9;o<=9;o++)if(!ok[clamp(q+o,0,rows)])m=Math.min(m,Math.abs(o)/10);return m});
+      for(let q=0;q<=rows;q++){const j=EX+q/SUB,a=Math.floor(j),b=Math.min(a+1,M-1),f=j-a,mx=(A,B)=>A+(B-A)*f,cx=mx(ex[a],ex[b]),cz=mx(ez[a],ez[b]),cy=mx(ey[a],ey[b]),ux=mx(etx[a],etx[b]),uz=mx(etz[a],etz[b]);
+        for(let c=0;c<C;c++){const o=(W+cols[c])*sd,x=cx+uz*o,z=cz-ux*o,lump=0.62+0.75*bn(x/3.1,z/3.1)+0.55*bn(x/1.15+30,z/1.15)+0.5*bn(x/13,z/13+8),e=prof[c]<0?-0.35:prof[c]*Math.max(0.12,lump)*1.5*soft[q]-(1-soft[q])*0.4;
+          const base=Math.max(terrainY(x,z),cy+liftAt(o)); bp.push(x,base+e,z);bu.push(x/5,z/5);const w=clamp(0.9+e*0.12,0.8,1);bc.push(hiC.r*w,hiC.g*w,hiC.b*w);
+          if(q<rows&&c<C-1&&(soft[q]>0||soft[q+1]>0)){const v=q*C+c;sd>0?bi.push(v,v+C,v+1,v+1,v+C,v+C+1):bi.push(v,v+1,v+C,v+1,v+C+1,v+C)}}}
+      const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(bp,3));g.setAttribute('color',new THREE.Float32BufferAttribute(bc,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(bu,2));g.setIndex(bi);g.computeVertexNormals();
+      const bank=new THREE.Mesh(g,snowy(new THREE.MeshStandardMaterial({vertexColors:true,map:grassTex,roughness:0.9}))); bank.name='bank'; bank.castShadow=bank.receiveShadow=true; stage.add(bank)}
+  }
   const kindA=trees.filter(t=>!t.kind), kindB=trees.filter(t=>t.kind);
   // darker, needle-covered ground under the trees (at most four steps per terrain point)
   const under=new Uint8Array(NX*(nz+1));
@@ -633,7 +731,7 @@ function buildStage(tr){
   const lodTiles=(geo,farGeo,m,list,cast)=>{if(!farGeo||list.length<=30){instanced(geo,m,list,cast);return}
     const tiles=new Map();for(const t of list){const k=Math.floor(t.x/200)+','+Math.floor(t.z/200);if(!tiles.has(k))tiles.set(k,[]);tiles.get(k).push(t)}
     for(const l of tiles.values())lodPairs.push([one(geo,m,l,cast),one(farGeo,m,l,false)])};
-  const isFar=t=>LITE||quality==='low'||ds[gIdx(t.x,t.z)]>40, lod=(near,far,farthest,m,list,cast)=>{instanced(near,m,list.filter(t=>!isFar(t)),cast);lodTiles(far??near,farthest||null,m,list.filter(t=>isFar(t)&&!t.far),cast);if(farthest!==false)instanced(farthest??far??near,m,list.filter(t=>t.far),false)};
+  const isFar=t=>LITE||quality==='low'||t.mid||ds[gIdx(t.x,t.z)]>40, lod=(near,far,farthest,m,list,cast)=>{instanced(near,m,list.filter(t=>!isFar(t)),cast);lodTiles(far??near,farthest||null,m,list.filter(t=>isFar(t)&&!t.far),cast);if(farthest!==false)instanced(farthest??far??near,m,list.filter(t=>t.far),false)};
   // far pines and spruces skip the trunk: their branches reach the ground
   const TL=(n,bare)=>[T(n),sceneryGeo(n+'TrunkLo'),bare?false:null], BL=n=>[B(n),sceneryGeo(n+'LeavesLo','soft'),sceneryGeo(n+'LeavesFar','soft')];
   if(biome.blob){
@@ -648,7 +746,7 @@ function buildStage(tr){
   } else {
     const tier=(r0,h,y,seed)=>organic(new THREE.ConeGeometry(r0,h,14,3),0.06,seed).translate(0,y,0);
     const pine=shadeByHeight(mergeGeometries([tier(2.7,3.6,3.4,1),tier(2.2,3.2,5.0,2),tier(1.7,2.8,6.5,3),tier(1.1,2.4,7.9,4)]),1.5,9.2,0.58);
-    let all=biome.name==='Alpine'?trees:kindA; all.forEach(t=>t.c??=shade(biome.tree,0.08));
+    let all=biome.name==='Alpine'?trees:kindA; all.forEach(t=>t.c??=shade(biome.tree,0.08)); if(RICH&&biome.name==='Alpine')all.forEach(t=>t.c.lerp(FROST,0.45));
     if(scenery){
       // Forest mixes in broadleaf trees (picked from the position, so the rest of the stage's random layout stays the same)
       const broad=biome.name==='Alpine'?[]:all.filter(t=>Math.abs(Math.sin(t.x*12.99+t.z*78.23)*43758.5)%1<0.35); all=all.filter(t=>!broad.includes(t));
@@ -923,6 +1021,30 @@ const fronts=[],spins=[],pivots=[], brakeMat=new THREE.MeshStandardMaterial({col
 // night: one spotlight stands in for all six lamps (each light costs every pixel it touches); it casts shadows only on HIGH
 const beam=new THREE.SpotLight(0xffefd2,220,170,0.62,0.65,1.15); beam.position.set(0,0.95,2.4); beam.target.position.set(0,-2.5,40); beam.visible=false; carRoot.add(beam,beam.target);
 beam.shadow.mapSize.set(1024,1024); beam.shadow.camera.near=0.5; beam.shadow.camera.far=150; beam.shadow.bias=-0.0004; beam.shadow.normalBias=0.04;
+// ULTRA: visible beams in the air from the two headlamp pairs, stronger in snowfall and fog
+const shaftU={uAmt:{value:0}}, shafts=[];
+if(RICH){const L=24,g=new THREE.CylinderGeometry(0.12,3.4,L,40,1,true).translate(0,-L/2,0).rotateX(-Math.PI/2),
+  m=new THREE.ShaderMaterial({uniforms:shaftU,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+    vertexShader:'varying vec3 vN,vV;varying float vT,vH;void main(){vT=position.z/24.;vH=position.y+.68;vec4 p=modelViewMatrix*vec4(position,1.);vN=normalMatrix*normal;vV=-p.xyz;gl_Position=projectionMatrix*p;}',
+    fragmentShader:'uniform float uAmt;varying vec3 vN,vV;varying float vT,vH;void main(){float e=abs(dot(normalize(vN),normalize(vV)));gl_FragColor=vec4(vec3(1.,.86,.62)*uAmt*.2*pow(1.-vT,3.)*smoothstep(0.,1.1,vH)*smoothstep(0.,.03,vT)*smoothstep(0.,.75,e),1.);}'});
+  for(const x of[-0.55,0.55]){const o=new THREE.Mesh(g,m);o.position.set(x,0.68,2.25);o.rotation.x=0.02;o.renderOrder=3;carRoot.add(o);shafts.push(o)}
+  // the contact-shading pass redraws the scene as solid shapes: keep the beams out of it
+  const hide=gtao.overrideVisibility;gtao.overrideVisibility=function(){hide.call(this);for(const o of shafts)o.visible=false}}
+// ULTRA: snow packs onto the tail, sills and arches as you drive on it (cake 0 to 1), in patches that grow
+let cake=0; const cakeU={uCake:{value:0},uToCar:{value:new THREE.Matrix4()}};
+function caked(m){if(!RICH)return m; m.customProgramCacheKey=()=>'caked';
+  m.onBeforeCompile=s=>{Object.assign(s.uniforms,cakeU,{uSnowT:snowU.uSnowT});
+    s.vertexShader='uniform mat4 uToCar;varying vec3 vCp,vCn;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nmat4 tc=uToCar*modelMatrix;vCp=(tc*vec4(position,1.)).xyz;vCn=mat3(tc)*normal;');
+    s.fragmentShader='uniform sampler2D uSnowT;uniform float uCake;varying vec3 vCp,vCn;float cK;\n'+s.fragmentShader
+    .replace('#include <color_fragment>',`#include <color_fragment>
+      {vec3 n=normalize(vCn);float no=texture2D(uSnowT,(abs(n.x)>.6?vCp.zy:vCp.xy)*vec2(.55,.8)+.13).b*.65+texture2D(uSnowT,(abs(n.x)>.6?vCp.zy:vCp.xy)*2.1).b*.35;
+      float low=smoothstep(1.02,.42,vCp.y), tail=smoothstep(-.35,-.8,n.z)*smoothstep(-1.6,-2.,vCp.z), sideM=smoothstep(.6,.9,abs(n.x))*smoothstep(.68,.3,vCp.y);
+      cK=smoothstep(.5,.6,no+max(tail*(low*.42+.02),sideM*.26)*(.35+.65*uCake)-(1.-uCake)*.12-.1-.6*smoothstep(.15,0.,uCake))*step(.02,max(tail,sideM));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.82,.88),cK);diffuseColor.a=mix(diffuseColor.a,1.,cK);}`)
+    .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.9,cK);')
+    .replace('#include <clearcoat_normal_fragment_begin>','#include <clearcoat_normal_fragment_begin>')
+    .replace('#include <lights_physical_fragment>','#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat*=1.-cK;\n#endif')};
+  return m}
 let trauma=0;   // 0..1 camera shake amount, added by crashes
 let mud=0; const mudMat=new THREE.MeshStandardMaterial({color:0x6b5236,transparent:true,opacity:0,roughness:1,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
 // side profile drawn with curves (length along x, height along y), extruded across the width with a rounded bevel, then turned to face +z.
@@ -1034,6 +1156,7 @@ function numberTexture(plate){   // plate: the white door panel; without it, jus
   for(const x of[-1,1]){const n=new THREE.Mesh(new THREE.PlaneGeometry(0.62,0.62),doorMat);n.rotation.y=x*Math.PI/2;n.position.set(x*0.99,0.98,0.2);truck.add(n)}
   setCarType=t=>{carType=t;store.set('car',t);const C=CARS[t];body.visible=t==='rally';buggy.visible=t==='buggy';truck.visible=t==='truck';activeBody={rally:body,buggy,truck}[t];activeBody.position.y=C.lift;
     pivots.forEach((p,i)=>{p.position.set((i%2?1:-1)*C.wx,0.41*C.ws,C.wz[i<2?0:1]);p.children[0].scale.setScalar(C.ws)});blobShadow.scale.set(C.wx/0.84,1,(C.wz[0]-C.wz[1])/2.66)};
+  for(const m of[paint,black,white,glass])caked(m);
   setCarType(carType);
   loadGlb('car').then(g=>{
     for(const o of [...body.children])if(!keep.has(o.material)){body.remove(o);o.geometry.dispose()}
@@ -1195,9 +1318,9 @@ function planLine(tr){
 
 // ---------- dust ----------
 function puffTexture(){const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),gr=g.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,'#fff');gr.addColorStop(0.5,'#ffffff88');gr.addColorStop(1,'#fff0');g.fillStyle=gr;g.fillRect(0,0,64,64);return new THREE.CanvasTexture(c)}
-const DUST=500, dPos=new Float32Array(DUST*3).fill(-9999), dCol=new Float32Array(DUST*3), dVel=new Float32Array(DUST*3), dLife=new Float32Array(DUST), dMax=new Float32Array(DUST), dL=new Float32Array(DUST);
+const DUST=RICH?1000:500, dPos=new Float32Array(DUST*3).fill(-9999), dCol=new Float32Array(DUST*3), dVel=new Float32Array(DUST*3), dLife=new Float32Array(DUST), dMax=new Float32Array(DUST), dL=new Float32Array(DUST);
 const dGeo=new THREE.BufferGeometry(); dGeo.setAttribute('position',new THREE.BufferAttribute(dPos,3)); dGeo.setAttribute('color',new THREE.BufferAttribute(dCol,3)); dGeo.setAttribute('aL',new THREE.BufferAttribute(dL,1));
-const dustMat=new THREE.PointsMaterial({size:1.5,map:puffTexture(),vertexColors:true,transparent:true,opacity:0.6,depthWrite:false});
+const dustMat=new THREE.PointsMaterial({size:RICH?1.1:1.5,map:puffTexture(),vertexColors:true,transparent:true,opacity:0.6,depthWrite:false});
 // each puff billows out and fades as it ages (aL = life left, 1 to 0), instead of staying one size and vanishing
 dustMat.onBeforeCompile=s=>{s.vertexShader='attribute float aL;varying float vL;\n'+s.vertexShader.replace('gl_PointSize = size;','vL=aL;gl_PointSize=size*(0.7+(1.-aL)*2.8);');
   s.fragmentShader='varying float vL;\n'+s.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.a*=vL;')};
@@ -1212,7 +1335,7 @@ function puff(x,y,z,vx,vy,vz,col,life){
 function updateDust(dt){
   const slip=Math.abs(car.vr), spd=Math.abs(car.vf), loose=car.surf!=='tarmac', fx=Math.sin(car.h),fz=Math.cos(car.h);
   const wet=track.weather==='rain'&&car.surf!=='off', rate=car.air?0:(loose?slip*9+car.throttle*spd*1.4:Math.max(0,slip-4)*10)*(wet?0.3:1);
-  dAcc+=rate*dt; const col=dustColour();
+  dAcc+=rate*dt*(RICH&&car.surf==='snow'?2.6:1); const col=dustColour();
   while(dAcc>=1){dAcc--; const side=Math.random()<0.5?-0.95:0.95;
     puff(car.x+fz*side-fx*1.5,car.y+0.3,car.z-fx*side-fz*1.5,car.vx*0.25+(Math.random()-0.5)*3,1+Math.random()*2,car.vz*0.25+(Math.random()-0.5)*3,col,0.8+Math.random()*0.9)}
   // water splash in puddles: fast sideways spray from all four wheels
@@ -1224,6 +1347,7 @@ function updateDust(dt){
   while(wAcc>=1){wAcc--; const side=Math.random()<0.5?-0.9:0.9;
     puff(car.x+fz*side-fx*1.6,car.y+0.25,car.z-fx*side-fz*1.6,car.vx*0.3+(Math.random()-0.5)*2,0.6+Math.random()*1.4,car.vz*0.3+(Math.random()-0.5)*2,WATER,0.4+Math.random()*0.35)}
   mud=clamp(mud+((loose&&spd>5&&!car.air?0.012:0)+(car.puddle&&spd>4?0.35:0))*dt,0,1);
+  if(RICH){cake=clamp(cake+(car.surf==='snow'||(car.surf==='off'&&track.biome.name==='Alpine')?(spd>5&&!car.air?0.045:0):-0.01)*dt,0,1);cakeU.uCake.value=cake;mudMat.color.set(track.biome.name==='Alpine'?0xdfe6ee:0x6b5236)}
   mudMat.opacity=mud*0.85;
   for(let k=0;k<DUST;k++){ if(dLife[k]<=0)continue; dLife[k]-=dt;
     if(dLife[k]<=0){dPos[k*3+1]=-9999;dL[k]=0;continue} dL[k]=dLife[k]/dMax[k];
@@ -1237,6 +1361,12 @@ function updateDust(dt){
 const skidMat=new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.26,depthWrite:false});
 // per-mark strength rides in the instance colour's red channel and scales the alpha: faint rolling tracks, dark slides
 skidMat.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <color_fragment>','diffuseColor.a*=vColor.r;')};
+// ULTRA: tracks in snow (green channel) read as pressed in: the wall facing the sun is light, the other dark
+if(RICH)skidMat.onBeforeCompile=sh=>{sh.uniforms.uSunW=snowU.uSunW;sh.uniforms.uDay=snowU.uDay;
+  sh.vertexShader='uniform vec3 uSunW;varying float vAc,vSl;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvAc=position.x/.17;vSl=dot(normalize((instanceMatrix*vec4(1.,0.,0.,0.)).xyz),uSunW);');
+  sh.fragmentShader='uniform float uDay;varying float vAc,vSl;\n'+sh.fragmentShader.replace('#include <color_fragment>',`float loose=step(.5,vColor.g), wall=smoothstep(.35,.75,abs(vAc))*smoothstep(1.,.85,abs(vAc)), li=-sign(vAc)*vSl*uDay;
+    float tr=smoothstep(1.,.7,abs(vAc)); diffuseColor.rgb=mix(vec3(0.),mix(vec3(.05,.08,.16),vec3(1.,.86,.72),step(0.,li)*wall*.6*uDay),loose);
+    diffuseColor.a=mix(diffuseColor.a*vColor.r,vColor.r*(tr*.6+wall*abs(li)*.2),loose);`)};
 const SKIDS=2400, skidMesh=new THREE.InstancedMesh(new THREE.PlaneGeometry(0.34,1).rotateX(-Math.PI/2),skidMat,SKIDS), skidK=new THREE.Color();
 for(let i=0;i<SKIDS;i++)skidMesh.setColorAt(i,skidK.setRGB(1,1,1));
 skidMesh.frustumCulled=false; scene.add(skidMesh); let skidNext=0, skidDist=0;
@@ -1252,8 +1382,8 @@ function updateSkids(dt){
   const len=Math.min(skidDist,4), fx=Math.sin(car.h),fz=Math.cos(car.h), sp=Math.hypot(car.vx,car.vz)||1, bx=car.vx/sp*len/2, bz=car.vz/sp*len/2; skidDist=0;
   for(const s of[-0.95,0.95]){
     sk.position.set(car.x+fz*s-fx*1.35-bx,car.y+0.04,car.z-fx*s-fz*1.35-bz);
-    sk.rotation.set(-car.pitch,Math.atan2(car.vx,car.vz),0,'YXZ'); sk.scale.set(1,1,len); sk.updateMatrix();   // tilt with the slope so marks don't sink into hills
-    skidMesh.setMatrixAt(skidNext,sk.matrix); skidMesh.setColorAt(skidNext,skidK.setRGB(sliding?1:0.6,0,0)); skidNext=(skidNext+1)%SKIDS;
+    sk.rotation.set(-car.pitch,Math.atan2(car.vx,car.vz),0,'YXZ'); sk.scale.set(RICH&&car.surf==='snow'?1.35:1,1,len); sk.updateMatrix();   // tilt with the slope so marks don't sink into hills
+    skidMesh.setMatrixAt(skidNext,sk.matrix); skidMesh.setColorAt(skidNext,skidK.setRGB(sliding?1:0.6,car.surf==='snow'?1:0,0)); skidNext=(skidNext+1)%SKIDS;
   }
   skidMesh.instanceMatrix.needsUpdate=true; skidMesh.instanceColor.needsUpdate=true;
 }
@@ -1341,7 +1471,7 @@ function updateAudio(){
 }
 
 // ---------- input ----------
-const keys={}; let camMode=+store.get('cam')||0, prevPadReset=false; $('#fps').hidden=store.get('fps')!=='1';
+const keys={}; let camMode=+(store.get('cam')??(RICH?1:0))||0, prevPadReset=false; $('#fps').hidden=store.get('fps')!=='1';
 addEventListener('keydown',e=>{
   if(e.target.tagName==='INPUT')return;
   keys[e.code]=true; if(/^(Arrow|Key[WASD]$|Space)/.test(e.code))setTouch(false);
@@ -1459,7 +1589,7 @@ function startStage(code,editor=false){
       document.body.classList.remove('busy');startStage(code,editor)}));return true}
   fromEditor=editor; placeCar(track.start);
   race={code,t:0,pen:0,next:0,splits:[],count:3.2,intro:INTRO,outro:0,pts:0,cp:0,mult:1,ct:0,dr:0,kind:''};
-  state='count'; ensureAudio(); mud=0; trauma=0;
+  state='count'; ensureAudio(); mud=0; cake=0.5*(track.biome.name==='Alpine'); trauma=0;
   for(const id of['#menu','#done','#finishFlash','#hud'])$(id).classList.remove('on'); $('#editor').classList.remove('on'); $('#count').textContent='';
   $('#bar').querySelectorAll('.tick').forEach(e=>e.remove());
   for(const i of track.cps){const t=document.createElement('div');t.className='tick';t.style.left=((i-track.start)/(track.finish-track.start)*100)+'%';$('#bar').append(t)}
@@ -1641,7 +1771,7 @@ function frame(now){
     if(state==='race'&&!capped){const r=fps<45?Math.max(0.6,resScale-0.1):fps>57?Math.min(1,resScale+0.05):resScale;if(r!==resScale){resScale=r;applyRes()}} if(slow>=6&&quality==='high'&&!autoDropped){autoDropped=true;setQuality('low');say('Graphics set to LOW for smoothness'+(isTouch()?'':' · Q to change'),3)}
     else if(slow>=10&&(quality==='low'||quality==='lite')&&fps<30&&!autoDropped2){autoDropped2=true;say('Still slow: '+(LITE?'MINIMUM':'LITE')+' graphics from the next menu',4)}}
   const inp=readInput(), H=1/120;
-  windU.value=now/1000; animateCrowd(now/1000); animateBirds(now/1000); animateSnow(now/1000); animateRain(now/1000); lightning(t/1000,dt); speedBlur.uniforms.uStr.value=state==='race'?clamp((Math.hypot(car.vx,car.vz)-14)/30,0,1)*0.022:0;
+  windU.value=now/1000; animateCrowd(now/1000); animateBirds(now/1000); animateSnow(now/1000); animateRain(now/1000); lightning(t/1000,dt); speedBlur.uniforms.uStr.value=state==='race'?clamp((Math.hypot(car.vx,car.vz)-14)/30,0,1)*(RICH&&calm.matches?0.006:0.022):0;
   if(state==='race'||state==='done'){
     let simDt=dt;
     if(state==='done'&&race.outro>0){simDt=dt*0.3;race.outro-=dt;if(race.outro<=0)showResults()}   // slow motion over the line
@@ -1673,7 +1803,7 @@ function frame(now){
   carRoot.position.set(P.x,P.y,P.z); carRoot.rotation.y=P.h; carRoot.rotation.x=-P.pitch;
   activeBody.rotation.z=clamp(-car.vr*0.012-car.yawV*Math.abs(car.vf)*0.0025,-0.12,0.12);
   activeBody.rotation.x=clamp(-car.throttle*0.02,-0.05,0.05);
-  brakeMat.emissiveIntensity=(car.brake>0&&car.vf>0.5)||car.hand?3:track?.night?1.4:0.2;   // tail lights are on at night
+  brakeMat.emissiveIntensity=(car.brake>0&&car.vf>0.5)||car.hand?3:track?.night?1.4:RICH?0.9:0.2;   // tail lights are on at night
   fronts.forEach(p=>p.rotation.y=car.steer*0.45); spins.forEach(s=>s.rotation.x+=car.vf*dt/(0.41*CARS[carType].ws));
   updateDust(dt); updateSkids(dt); updateAudio();
   placeSun(P.x+Math.sin(P.h)*(LITE?25:45),P.y,P.z+Math.cos(P.h)*(LITE?25:45));   // shadow box sits ahead of the car, where you look
@@ -1706,7 +1836,7 @@ function frame(now){
     const wrap=a=>((a+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI, w=car.vf>0?clamp((spd-2)/6,0,1):0;
     const target=P.h+wrap(velH-P.h)*w, maxTurn=(camMode?2.2:0.9)*dt;
     camH+=clamp(wrap(target-camH)*(1-Math.exp(-(camMode?6:3)*dt)),-maxTurn,maxTurn);
-    const dist=camMode?8:16, hgt=camMode?3.4:15, ahead=camMode?5:8, fx=Math.sin(camH), fz=Math.cos(camH);
+    const dist=camMode?(RICH?7:8):16, hgt=camMode?(RICH?2.7:3.4):15, ahead=camMode?5:8, fx=Math.sin(camH), fz=Math.cos(camH);
     // the camera keeps a fixed offset from the car (no position lag); crashes add a short shake
     trauma=Math.max(0,trauma-1.8*dt); const sh=trauma*trauma*0.7, tt=now/1000;
     camera.position.set(P.x-fx*dist+Math.sin(tt*37)*sh,P.y+hgt+Math.sin(tt*29+1)*sh,P.z-fz*dist+Math.sin(tt*41+2)*sh);
@@ -1725,6 +1855,7 @@ function frame(now){
   if(ULTRA&&fpsN===1)liteMats();   // also catches anything added after the stage was built
   for(const m of fogTiles)m.visible=camera.position.distanceTo(m.boundingSphere.center)-m.boundingSphere.radius<(scene.fog?.far??1e9);
   for(const [a,b] of lodPairs){const near=carRoot.position.distanceTo(a.boundingSphere.center)-a.boundingSphere.radius<LOD_D;a.visible&&=near;b.visible&&=!near}
+  if(RICH){carRoot.updateMatrixWorld();cakeU.uToCar.value.copy(carRoot.matrixWorld).invert()}
   if(LITE)renderer.render(scene,camera); else composer.render();   // LITE draws straight to the screen: no full-screen effect passes
 }
 renderer.setAnimationLoop(frame);
