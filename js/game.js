@@ -191,7 +191,7 @@ const firstQuality=()=>{if(TOUCH)return 'lite';try{const g=document.createElemen
 let quality=new URLSearchParams(location.search).get('gfx')||store.get('quality')||firstQuality();
 const ULTRA=quality==='minimum', LITE=ULTRA||quality==='lite', isHi=()=>quality==='high'||quality==='ultra';   // the ULTRA name means MINIMUM inside the code (history); the ULTRA setting is quality==='ultra'   // ULTRA: LITE plus no shadows or smoothing, simple lighting, lower resolution, shorter view, fewer plants (the first LITE, kept just in case)
 const RICH=quality==='ultra';   // the film look: relief in the snow, snow banks, a low evening sun (switching to or from ULTRA reloads the page, so this never changes)
-const renderer=new THREE.WebGLRenderer({antialias:!ULTRA,powerPreference:'high-performance'});
+const renderer=new THREE.WebGLRenderer({antialias:!ULTRA&&!RICH,powerPreference:'high-performance'});
 renderer.setPixelRatio(ULTRA?0.7:LITE?1:Math.min(devicePixelRatio,1.5)); renderer.setSize(innerWidth,innerHeight);   // 2x pixel ratio was the biggest GPU cost
 renderer.shadowMap.enabled=!ULTRA; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.18; let snowOn=null, expBase=1.18;
@@ -246,7 +246,7 @@ const sky=new THREE.Mesh(new THREE.SphereGeometry(1000,32,16),skyMat); sky.rende
 const hillsMat=new THREE.MeshBasicMaterial({vertexColors:true,fog:false,depthWrite:false,side:RICH?THREE.DoubleSide:THREE.FrontSide}); let hills=null;
 // two rings for depth: a pale far range, then a lower, darker near range drawn over it; each fades into the haze at its foot
 function makeHills(biome,r,horizon,night){
-  if(hills){scene.remove(hills);hills.geometry.dispose()}
+  if(hills){scene.remove(hills);hills.geometry.dispose();hills.children.forEach(m=>m.geometry.dispose())}
   const pos=[],col=[],N=90, base=new THREE.Color(biome.hills).multiplyScalar(night?0.12:1);
   for(const [R,haze,hk,foot] of [[900,0.5,1,0.9],[640,0.12,0.55,0.75]]){
     const top=base.clone().lerp(horizon,haze), low=top.clone().lerp(horizon,foot), H=[];
@@ -288,7 +288,10 @@ function makePeaks(horizon,seed){
     pos.push(x,at(i,k),z); nor.push(n.x,n.y,n.z)}
   for(let k=K-2;k>=0;k--)for(let i=0;i<N;i++){const q=k*(N+1)+i;idx.push(q,q+1,q+N+1,q+1,q+N+2,q+N+1)}   // far rows first: they draw without the depth buffer, nearer ridges over farther ones
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3));g.setIndex(idx);
-  hills.geometry.dispose();hills.geometry=g;hills.material=peakMat;peakMat.uniforms.uHaze.value.copy(horizon);
+  hills.geometry.dispose();hills.geometry=new THREE.BufferGeometry();hills.material=peakMat;
+  // 16 slices sharing one set of points, so only the ones you face are drawn
+  const SL=16,W1=N/SL;for(let q=0;q<SL;q++){const part=[];for(let k=0;k<K-1;k++)part.push(...idx.slice((k*N+q*W1)*6,(k*N+(q+1)*W1)*6));const m=new THREE.Mesh(share(g,part),peakMat);m.renderOrder=-1;m.userData.noAO=true;hills.add(m)}
+peakMat.uniforms.uHaze.value.copy(horizon);
 }
 sun.castShadow=true; const SHADOW_RES=LITE?1024:quality==='ultra'?4096:2048; sun.shadow.mapSize.set(SHADOW_RES,SHADOW_RES); sun.shadow.bias=-0.0002; sun.shadow.normalBias=0.06;   // normalBias stops striped "shadow acne"
 const SHADOW_HALF=LITE?55:90; Object.assign(sun.shadow.camera,{left:-SHADOW_HALF,right:SHADOW_HALF,top:SHADOW_HALF,bottom:-SHADOW_HALF,near:10,far:320});   // LITE: a smaller box near the car at about the same sharpness, half the shadow drawing
@@ -304,16 +307,29 @@ function placeSun(x,y,z){
   sun.target.position.copy(sunC); sun.position.copy(sunC).addScaledVector(sunDir,150);
 }
 // post-processing: soft contact shading (GTAO) and a gentle bloom on lights and the sun; Q switches quality, and it drops by itself if FPS is low
-const composer=new EffectComposer(renderer,new THREE.WebGLRenderTarget(innerWidth,innerHeight,{type:THREE.HalfFloatType,samples:4}));
-composer.addPass(new RenderPass(scene,camera));
+const composer=new EffectComposer(renderer,new THREE.WebGLRenderTarget(innerWidth,innerHeight,{type:THREE.HalfFloatType,samples:RICH?0:4}));
+const quadVS='varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}';
+if(RICH){   // ULTRA: only the 3D scene needs smoothed edges (4 samples a pixel); giving every effect after it such a picture too cost memory and time for nothing
+  const ms=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType,samples:4}), copy=new ShaderPass({uniforms:{tDiffuse:{value:null}},vertexShader:quadVS,fragmentShader:'uniform sampler2D tDiffuse;varying vec2 vUv;void main(){gl_FragColor=texture2D(tDiffuse,vUv);}'});
+  copy.material.uniforms.tDiffuse.value=ms.texture; copy.material.depthTest=copy.material.depthWrite=false;
+  composer.addPass({enabled:true,needsSwap:false,renderToScreen:false,setSize(w,h){ms.setSize(w,h)},dispose(){ms.dispose()},render(r,write,read){r.setRenderTarget(ms);r.render(scene,camera);r.setRenderTarget(read);copy.fsQuad.render(r)}});
+}else composer.addPass(new RenderPass(scene,camera));
 const gtao=new GTAOPass(scene,camera,innerWidth,innerHeight); gtao.blendIntensity=RICH?0.95:0.85;
 gtao.updateGtaoMaterial({radius:1.6,distanceExponent:1.4,thickness:0.8,scale:1.0,samples:12});   // smaller radius and thickness: thin things like spectators no longer get a dark wedge cut into them
+if(RICH){const full=gtao.setSize;gtao.setSize=function(w,h){full.call(this,Math.ceil(w/2),Math.ceil(h/2))}}   // soft shading looks the same worked out at half size, for a quarter of the pixels
 composer.addPass(gtao);
 // ULTRA: sunbeams. Bright sky is smeared away from the sun across the picture, so trees and ridges cut shafts into the haze
-let raysOn=0; const rays=RICH?new ShaderPass({uniforms:{tDiffuse:{value:null},uAt:{value:new THREE.Vector2()},uK:{value:0}},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader:'uniform sampler2D tDiffuse;uniform vec2 uAt;uniform float uK;varying vec2 vUv;void main(){vec4 c=texture2D(tDiffuse,vUv);if(uK>0.){vec2 d=(uAt-vUv)*.9;float j=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453),a=0.,w=1.;'+
-  'for(int i=0;i<28;i++){vec3 q=texture2D(tDiffuse,vUv+d*(float(i)+j)/28.).rgb;a+=w*clamp(dot(q,vec3(.3,.5,.2))-.95,0.,1.6);w*=.965;}c.rgb+=vec3(1.,.72,.46)*a/28.*uK;}gl_FragColor=c;}'}):null;
-if(RICH)composer.addPass(rays);
+let raysOn=0, rays=null;
+if(RICH){   // gathered at quarter size (they are blurry anyway), then added on top
+  const small=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType,depthBuffer:false});
+  const gather=new ShaderPass({uniforms:{tDiffuse:{value:null},uAt:{value:new THREE.Vector2()},uK:{value:0}},vertexShader:quadVS,
+    fragmentShader:'uniform sampler2D tDiffuse;uniform vec2 uAt;uniform float uK;varying vec2 vUv;void main(){vec2 d=(uAt-vUv)*.9;float j=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453),a=0.,w=1.;'+
+    'for(int i=0;i<28;i++){vec3 q=texture2D(tDiffuse,vUv+d*(float(i)+j)/28.).rgb;a+=w*clamp(dot(q,vec3(.3,.5,.2))-.95,0.,1.6);w*=.965;}gl_FragColor=vec4(vec3(1.,.72,.46)*a/28.*uK,1.);}'});
+  const lay=new ShaderPass({uniforms:{tDiffuse:{value:null}},vertexShader:quadVS,fragmentShader:'uniform sampler2D tDiffuse;varying vec2 vUv;void main(){vec2 o=vec2(1.)/vec2(textureSize(tDiffuse,0));vec3 c=vec3(0.);for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++)c+=texture2D(tDiffuse,vUv+o*vec2(x,y)).rgb;gl_FragColor=vec4(c/9.,1.);}'});
+  Object.assign(lay.material,{transparent:true,blending:THREE.AdditiveBlending,depthTest:false,depthWrite:false}); lay.material.uniforms.tDiffuse.value=small.texture;
+  rays={enabled:false,needsSwap:false,renderToScreen:false,uniforms:gather.material.uniforms,setSize(w,h){small.setSize(Math.ceil(w/4),Math.ceil(h/4))},dispose(){small.dispose()},
+    render(r,write,read){gather.material.uniforms.tDiffuse.value=read.texture;r.setRenderTarget(small);gather.fsQuad.render(r);const ac=r.autoClear;r.autoClear=false;r.setRenderTarget(read);lay.fsQuad.render(r);r.autoClear=ac}};
+  composer.addPass(rays)}
 const rayV=new THREE.Vector3();
 function aimRays(){camera.updateMatrixWorld();rayV.copy(SUN_AT).multiplyScalar(500).add(camera.position).applyMatrix4(camera.matrixWorldInverse);const z=-rayV.z;rayV.applyMatrix4(camera.projectionMatrix);const u=rayV.x/2+0.5,v=rayV.y/2+0.5,o=Math.max(Math.abs(rayV.x),Math.abs(rayV.y));
   rays.uniforms.uAt.value.set(u,v);rays.uniforms.uK.value=z>0?raysOn*0.95*clamp((2.2-o)/1.2,0,1):0;rays.enabled=rays.uniforms.uK.value>0}
@@ -324,7 +340,7 @@ const speedBlur=new ShaderPass({uniforms:{tDiffuse:{value:null},uStr:{value:0}},
   'vec2 d=vUv-vec2(.5,.45);float m=smoothstep(.42,.85,length(d*vec2(1.5,1.)));vec4 a=c;for(int i=1;i<6;i++)a+=texture2D(tDiffuse,vUv-d*uStr*m*float(i)/5.);a/=6.;a.rgb*=1.-m*uStr*4.;gl_FragColor=a;}'});
 // ULTRA: a longer blur that streams out from the vanishing point; the car and the road ahead stay sharp. The small per-pixel offset hides the steps
 if(RICH)speedBlur.material.fragmentShader='uniform sampler2D tDiffuse;uniform float uStr;varying vec2 vUv;void main(){vec4 c=texture2D(tDiffuse,vUv);if(uStr<=0.){gl_FragColor=c;return;}'+
-  'vec2 d=vUv-vec2(.5,.56),e=vUv-vec2(.5,.42);float m=smoothstep(.2,.62,length(e*vec2(1.25,1.)));float j=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);vec3 a=vec3(0.);for(int i=0;i<14;i++)a+=min(texture2D(tDiffuse,vUv-d*uStr*2.6*m*(float(i)+j)/14.).rgb,vec3(6.));gl_FragColor=vec4(a/14.,c.a);}';
+  'vec2 d=vUv-vec2(.5,.56),e=vUv-vec2(.5,.42);float m=smoothstep(.2,.62,length(e*vec2(1.25,1.)));if(m<.004){gl_FragColor=c;return;}float j=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);vec3 a=vec3(0.);for(int i=0;i<14;i++)a+=min(texture2D(tDiffuse,vUv-d*uStr*2.6*m*(float(i)+j)/14.).rgb,vec3(6.));gl_FragColor=vec4(a/14.,c.a);}';
 composer.addPass(speedBlur);
 composer.addPass(new OutputPass());
 // final grade, so the whole frame reads as one look: gentle contrast curve, warm highlights, cool shadows, soft vignette
@@ -430,6 +446,10 @@ function shadeByHeight(geo,y0,y1,dark=0.55){geo=geo.index?geo:geo;const p=geo.at
 // the version tag on this script's link (index.html) is passed to the models too, so a new release never mixes with cached old files
 const VER=new URL(import.meta.url).search;
 // trees and grass modelled in Blender (tools/build_scenery.py); if the file fails to load, the code-built ones are used
+// the packed car stores positions and normals as 16-bit numbers (tools/slim_glb.mjs --qpos --qnorm); q = centre and half-size
+function unpack(o){const g=o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone(),q=o.userData.q??[0,0,0,1,1,1];
+  for(const [k,on] of[['position',1],['normal',0]]){const a=g.attributes[k];if(!a||a.array instanceof Float32Array&&!a.isInterleavedBufferAttribute)continue;const f=new Float32Array(a.count*3);for(let i=0;i<a.count;i++)for(let c=0;c<3;c++)f[i*3+c]=on?q[c]+a.getComponent(i,c)*q[c+3]:a.getComponent(i,c);g.setAttribute(k,new THREE.BufferAttribute(f,3))}
+  return g}
 const loadGlb=n=>(window.skidPre?.[n]??fetch('models/'+n+'.glb'+VER).then(r=>r.ok?r.arrayBuffer():Promise.reject(Error(r.status)))).then(b=>new GLTFLoader().parseAsync(b,''));
 const scenery=await loadGlb('scenery').catch(e=>{console.warn('scenery models not loaded, using the built-in ones',e);return null});
 // leaf normals point out from the crown (half and half with the real ones), so a tree lights like one soft mass, not a pile of facets; grass normals point up so it blends into the ground
@@ -448,6 +468,97 @@ const LOD_D=quality==='ultra'?320:180;   // metres from the car (not the camera:
 let stage=null, track=null, obstacles=new Map(), fogTiles=[], lodPairs=[];   // fogTiles: scenery tiles skipped when wholly inside the fog (they'd draw as pure fog colour)
 const MUD=new THREE.Color(0x4a4434), SAND=new THREE.Color(0xe9c99a), REDROCK=new THREE.Color(0x9a4a2a);   // Canyon ground: pale sand and deep red sandstone
 const sharedMat=new THREE.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:1});
+// ---------- ULTRA drawing: only what you can see, no finer than you can see ----------
+// a geometry that uses another one's points but only some of its triangles
+function share(g,index){const h=new THREE.BufferGeometry();for(const k in g.attributes)h.setAttribute(k,g.attributes[k]);h.setIndex(index);
+  const p=g.attributes.position,b=[1e9,1e9,1e9,-1e9,-1e9,-1e9];for(const i of index)for(let k=0;k<3;k++){const v=p.array[i*3+k];if(v<b[k])b[k]=v;if(v>b[k+3])b[k+3]=v}
+  h.boundingSphere=new THREE.Sphere(new THREE.Vector3((b[0]+b[3])/2,(b[1]+b[4])/2,(b[2]+b[5])/2),Math.hypot(b[3]-b[0],b[4]-b[1],b[5]-b[2])/2);return h}
+// a rougher copy of a model for the distance: points in the same small cube become one, and triangles that collapse are dropped
+function rough(geo,cells){
+  if(!geo)return null; geo.computeBoundingBox(); const b=geo.boundingBox,sz=b.getSize(new THREE.Vector3()),c=Math.max(sz.x,sz.y,sz.z)/cells,p=geo.attributes.position,cl=geo.attributes.color,n=p.count,key=new Map(),to=new Int32Array(n),P=[],C=[],W=[];
+  for(let i=0;i<n;i++){const k=Math.round((p.getX(i)-b.min.x)/c)+','+Math.round((p.getY(i)-b.min.y)/c)+','+Math.round((p.getZ(i)-b.min.z)/c);let q=key.get(k);if(q===undefined){key.set(k,q=W.length);P.push(0,0,0);C.push(0,0,0);W.push(0)}
+    to[i]=q;W[q]++;P[q*3]+=p.getX(i);P[q*3+1]+=p.getY(i);P[q*3+2]+=p.getZ(i);if(cl){C[q*3]+=cl.getX(i);C[q*3+1]+=cl.getY(i);C[q*3+2]+=cl.getZ(i)}}
+  for(let q=0;q<W.length;q++)for(let k=0;k<3;k++){P[q*3+k]/=W[q];C[q*3+k]/=W[q]}
+  const I=[],seen=new Set(),m=geo.index?geo.index.count:n,at=i=>to[geo.index?geo.index.getX(i):i];
+  for(let i=0;i<m;i+=3){const x=at(i),y=at(i+1),z=at(i+2);if(x===y||y===z||x===z)continue;const k=[x,y,z].sort((u,v)=>u-v).join();if(seen.has(k))continue;seen.add(k);I.push(x,y,z)}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));if(cl)g.setAttribute('color',new THREE.Float32BufferAttribute(C,3));g.setIndex(I);g.computeVertexNormals();return g}
+// a field holds every copy of one kind of thing (rocks, grass, pines, people). Each frame it works out which are in view, near enough to matter and
+// not behind a hill, and at what detail; those go into buffers that are reused, and each detail level is one draw call
+const fields=[], viewF=new THREE.Frustum(), viewM=new THREE.Matrix4(); let mirY=null;
+const sees=(x,y,z,r)=>{const P=viewF.planes;for(let i=0;i<6;i++){const p=P[i],n=p.normal;if(n.x*x+n.y*y+n.z*z+p.constant<-r)return false}return true};
+// levels: [[model, use it up to this many metres], ...]; the last one may be Infinity. opt.range: how far a copy shows, in its own sizes; opt.hop: spectators
+function field(levels,material,list,cast,opt={}){
+  levels=levels.filter(l=>l[0]); if(!list.length||!levels.length)return null;
+  const n=list.length, d=firO, g0=levels[0][0]; g0.computeBoundingSphere(); const bs=g0.boundingSphere, rad=bs.radius, off=bs.center.y;
+  const cells=new Map(); for(const t of list){const k=Math.floor(t.x/40)+','+Math.floor(t.z/40);let c=cells.get(k);if(!c)cells.set(k,c=[]);c.push(t)}
+  const f={mat:new Float32Array(n*16),col:new Float32Array(n*3),pos:new Float32Array(n*4),far:new Float32Array(n),ph:opt.hop?new Float32Array(n):null,cells:[],cast,levels:[]}; let i=0;
+  for(const c of cells.values()){const cell={a:i,b:0,x:0,y:0,z:0,r:0,far:0};let x0=1e9,y0=1e9,z0=1e9,x1=-1e9,y1=-1e9,z1=-1e9,R=0;
+    for(const t of c){const sx=t.sx??t.s,sy=t.sy??t.s,sz=t.sz??t.s,m=Math.max(sx,sy,sz);d.position.set(t.x,t.y,t.z);d.rotation.set(t.rx||0,t.ry,0);d.scale.set(sx,sy,sz);d.updateMatrix();d.matrix.toArray(f.mat,i*16);
+      f.col[i*3]=t.c?.r??1;f.col[i*3+1]=t.c?.g??1;f.col[i*3+2]=t.c?.b??1;const y=t.y+off*sy,r=rad*m+Math.hypot(bs.center.x,bs.center.z)*m;f.pos[i*4]=t.x;f.pos[i*4+1]=y;f.pos[i*4+2]=t.z;f.pos[i*4+3]=r;f.far[i]=opt.metres??r*(opt.range??320);if(f.ph)f.ph[i]=t.ph||0;
+      x0=Math.min(x0,t.x);x1=Math.max(x1,t.x);y0=Math.min(y0,y);y1=Math.max(y1,y);z0=Math.min(z0,t.z);z1=Math.max(z1,t.z);R=Math.max(R,r);cell.far=Math.max(cell.far,f.far[i]);i++}
+    cell.b=i;cell.x=(x0+x1)/2;cell.y=(y0+y1)/2;cell.z=(z0+z1)/2;cell.top=y1+R;cell.r=Math.hypot(x1-x0,y1-y0,z1-z0)/2+R;f.cells.push(cell)}
+  const color=opt.plain!==true;
+  for(const [geo,upTo] of levels){const m=new THREE.InstancedMesh(geo,material,n);m.instanceMatrix.usage=35048;if(color){m.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(n*3),3);m.instanceColor.usage=35048}
+    m.castShadow=!!cast;m.receiveShadow=true;m.frustumCulled=false;m.count=0;m.userData.noAO=!!opt.noAO||!cast;m.userData.noMir=!!opt.noMir;if(opt.depth)m.customDepthMaterial=opt.depth;stage.add(m);f.levels.push({m,upTo,c:0})}
+  f.shrink=!opt.metres; fields.push(f); return f;
+}
+// is a spot hidden by the land? three lines of sight, to the middle and both sides of its top, must all run into a hill
+function behindHill(x,y,z,r){
+  const c=camera.position,dx=x-c.x,dz=z-c.z,D=Math.hypot(dx,dz),ux=dz/D*r,uz=-dx/D*r,G=track.groundY; if(!G||c.y>y+25)return false;
+  for(let q=-1;q<=1;q++){const ex=dx+ux*q,ez=dz+uz*q,n=Math.min(14,Math.ceil(D/14));let hit=false;for(let k=1;k<n;k++){const t=k/n*(1-r/D);if(G(c.x+ex*t,c.z+ez*t)>c.y+(y-c.y)*t+1.2){hit=true;break}}if(!hit)return false}
+  return true}
+function updateFields(now){
+  viewF.setFromProjectionMatrix(viewM.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+  const cx=camera.position.x,cz=camera.position.z,fog=(scene.fog?.far??1e9),sunOn=sun.castShadow,S=SUN_AT;
+  // something out of view still counts if its shadow falls into view
+  const inShadow=(x,y,z,r)=>{const L=r*9;for(let k=1;k<=6;k++){const t=L*k/6;if(sees(x-S.x*t,y-S.y*t,z-S.z*t,r+L/12))return true}return false};
+  for(const f of fields){
+    for(const l of f.levels)l.c=0;
+    for(const c of f.cells){const D=Math.hypot(c.x-cx,c.z-cz)-c.r;if(D>fog||D>c.far)continue;
+      const near=f.cast&&sunOn&&D<150;
+      if(!sees(c.x,c.y,c.z,c.r)&&!(mirY!==null&&sees(c.x,2*mirY-c.y,c.z,c.r))&&!(near&&inShadow(c.x,c.y,c.z,c.r)))continue;
+      if(D>90&&!near&&behindHill(c.x,c.top,c.z,c.r))continue;
+      for(let i=c.a;i<c.b;i++){const x=f.pos[i*4],y=f.pos[i*4+1],z=f.pos[i*4+2],r=f.pos[i*4+3],d=Math.hypot(x-cx,z-cz),far=f.far[i];if(d>=far)continue;
+        if(!sees(x,y,z,r)&&!(mirY!==null&&sees(x,2*mirY-y,z,r))&&!(near&&inShadow(x,y,z,r)))continue;
+        let l=null;for(const q of f.levels)if(d<q.upTo*(f.shrink?Math.max(1,r):1)){l=q;break}if(!l)continue;
+        const A=l.m.instanceMatrix.array,o=l.c*16,s=i*16;for(let k=0;k<16;k++)A[o+k]=f.mat[s+k];
+        if(f.shrink&&d>far*0.8){const k=(far-d)/(far*0.2);for(let q=0;q<11;q++)A[o+q]*=k}   // small things sink away at their limit instead of blinking out
+        if(f.ph&&Math.hypot(x-car.x,z-car.z)<55)A[o+13]+=Math.max(0,Math.sin(now*9+f.ph[i]))*0.35;   // people near the car jump up and down
+        if(l.m.instanceColor){const C=l.m.instanceColor.array;C[l.c*3]=f.col[i*3];C[l.c*3+1]=f.col[i*3+1];C[l.c*3+2]=f.col[i*3+2]}
+        l.c++}}
+    for(const l of f.levels){const m=l.m;m.count=l.c;m.visible=l.c>0;if(!l.c)continue;m.instanceMatrix.clearUpdateRanges();m.instanceMatrix.addUpdateRange(0,l.c*16);m.instanceMatrix.needsUpdate=true;if(m.instanceColor){m.instanceColor.clearUpdateRanges();m.instanceColor.addUpdateRange(0,l.c*3);m.instanceColor.needsUpdate=true}}
+  }
+  for(const b of bankLods){const near=Math.hypot(b.x-cx,b.z-cz)<85;b.hi.visible=near;b.lo.visible=!near}
+}
+const bankLods=[];
+// cut a big ground mesh into tiles that share its points, so the ones out of view or outside the shadow box are skipped
+function tile(mesh,size){
+  const g=mesh.geometry,p=g.attributes.position.array,I=g.index.array,T=new Map();
+  for(let i=0;i<I.length;i+=3){const k=Math.floor((p[I[i]*3]+p[I[i+1]*3]+p[I[i+2]*3])/3/size)*4096+Math.floor((p[I[i]*3+2]+p[I[i+1]*3+2]+p[I[i+2]*3+2])/3/size);let a=T.get(k);if(!a)T.set(k,a=[]);a.push(I[i],I[i+1],I[i+2])}
+  for(const a of T.values()){const m=new THREE.Mesh(share(g,a),mesh.material);m.castShadow=mesh.castShadow;m.receiveShadow=mesh.receiveShadow;m.renderOrder=mesh.renderOrder;m.name=mesh.name;m.userData.solo=true;stage.add(m)}
+  stage.remove(mesh)}
+// signs, posts, arches and tents: their pictures go on one shared sheet and their shapes into one mesh (two with the metal), instead of a draw call for each piece
+function batchProps(){
+  stage.updateMatrixWorld(true); const pick=[], maps=new Map();
+  stage.traverse(o=>{if(!o.isMesh||o.isInstancedMesh||o.userData.solo)return;const M=[].concat(o.material);
+    if(!M.every(m=>m.type==='MeshStandardMaterial'&&!m.transparent&&!m.polygonOffset&&!Object.hasOwn(m,'onBeforeCompile')&&(!m.map||(m.map.image instanceof HTMLCanvasElement&&m.map.wrapS!==THREE.RepeatWrapping))))return;
+    pick.push(o);for(const m of M)if(m.map)maps.set(m.map.image,null)});
+  if(!pick.length)return;
+  const AW=2048,pad=8;let ax=32,ay=0,row=32;const pics=[...maps.keys()].sort((a,b)=>b.height-a.height);
+  for(const c of pics){if(ax+c.width+pad*2>AW){ax=0;ay+=row;row=0}maps.set(c,[ax+pad,ay+pad]);ax+=c.width+pad*2;row=Math.max(row,c.height+pad*2)}
+  const AH=THREE.MathUtils?.ceilPowerOfTwo?.(ay+row)??2**Math.ceil(Math.log2(ay+row)), cv=document.createElement('canvas');cv.width=AW;cv.height=AH;const cx=cv.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,32,32);
+  for(const [c,[x,y]] of maps){cx.drawImage(c,x-pad/2,y-pad/2,c.width+pad,c.height+pad);cx.drawImage(c,x,y)}
+  const sheet=new THREE.CanvasTexture(cv);sheet.colorSpace=THREE.SRGBColorSpace;sheet.anisotropy=8;
+  const out=[0,1].map(()=>({p:[],n:[],u:[],c:[]})), N3=new THREE.Matrix4(), v=new THREE.Vector3();
+  for(const o of pick){const g=o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone();g.applyMatrix4(o.matrixWorld);const P=g.attributes.position,Q=g.attributes.normal,U=g.attributes.uv,C=g.attributes.color,groups=Array.isArray(o.material)?g.groups:[{start:0,count:P.count,materialIndex:0}];
+    for(const q of groups){const m=[].concat(o.material)[q.materialIndex],w=out[m.metalness>0.3?1:0],pic=m.map?.image,at=pic&&maps.get(pic);
+      for(let i=q.start;i<Math.min(q.start+q.count,P.count);i++){w.p.push(P.getX(i),P.getY(i),P.getZ(i));w.n.push(Q.getX(i),Q.getY(i),Q.getZ(i));
+        if(at)w.u.push((at[0]+U.getX(i)*pic.width)/AW,1-(at[1]+(1-U.getY(i))*pic.height)/AH);else w.u.push(12/AW,1-12/AH);
+        const k=m.vertexColors&&C;w.c.push(m.color.r*(k?C.getX(i):1),m.color.g*(k?C.getY(i):1),m.color.b*(k?C.getZ(i):1))}}
+    g.dispose();o.geometry.dispose();o.parent.remove(o)}
+  out.forEach((w,metal)=>{if(!w.p.length)return;const g=new THREE.BufferGeometry();for(const [k,a,n] of[['position',w.p,3],['normal',w.n,3],['uv',w.u,2],['color',w.c,3]])g.setAttribute(k,new THREE.Float32BufferAttribute(a,n));
+    const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({map:sheet,vertexColors:true,side:THREE.DoubleSide,roughness:metal?0.35:0.72,metalness:metal?0.7:0}));m.castShadow=m.receiveShadow=true;m.name='props';stage.add(m)});
+}
 // ---------- ULTRA lakes ----------
 // planar reflection: when a lake is in view, the scene is drawn once more from below its surface and laid over the water
 const lakes=[], mirU=RICH?{uMir:{value:null},uRes:{value:new THREE.Vector2()},uSnowT:snowU.uSnowT,uTime:windU}:null, mirCam=new THREE.PerspectiveCamera(), mirF=new THREE.Frustum(), mirM=new THREE.Matrix4(), mirB=new THREE.Sphere(); let mirRT=null;
@@ -467,19 +578,20 @@ function mirrored(w,p,ice){
 function drawMirror(){
   let best=null,bd=190; mirF.setFromProjectionMatrix(mirM.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
   for(const w of lakes){w.userData.on.value=0;const r=w.userData.r,d=Math.hypot(camera.position.x-w.position.x,camera.position.z-w.position.z)-r;mirB.center.copy(w.position);mirB.radius=r*1.3;if(d<bd&&camera.position.y>w.position.y+0.2&&d<(scene.fog?.far??1e9)&&mirF.intersectsSphere(mirB)){bd=d;best=w}}
-  if(!best)return;
+  mirY=best?best.position.y:null; if(!best)return;
   renderer.getDrawingBufferSize(mirU.uRes.value); const W2=Math.round(mirU.uRes.value.x*0.6),H2=Math.round(mirU.uRes.value.y*0.6);
   if(!mirRT)mirU.uMir.value=(mirRT=new THREE.WebGLRenderTarget(W2,H2,{type:THREE.HalfFloatType})).texture; else if(mirRT.width!==W2||mirRT.height!==H2)mirRT.setSize(W2,H2);
   // the camera flipped in the water, then flipped upright again so surfaces keep facing the right way; the lake shader turns the picture back
   const h=best.position.y; mirCam.matrixWorldAutoUpdate=false; mirCam.projectionMatrix.copy(camera.projectionMatrix); mirCam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
   mirCam.matrixWorld.set(1,0,0,0, 0,-1,0,2*h, 0,0,1,0, 0,0,0,1).multiply(camera.matrixWorld).multiply(mirM.makeScale(1,-1,1)); mirCam.matrixWorldInverse.copy(mirCam.matrixWorld).invert();
   const au=renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate=false; for(const w of lakes)w.visible=false;
+  const off=[], uR=firU.uR.value; scene.traverse(o=>{if(o.userData.noMir&&o.visible){o.visible=false;off.push(o)}}); firU.uR.value=0;   // in the water every pine is its flat picture
   renderer.setRenderTarget(mirRT); renderer.clear(); renderer.render(scene,mirCam); renderer.setRenderTarget(null);
-  for(const w of lakes)w.visible=true; renderer.shadowMap.autoUpdate=au; best.userData.on.value=1;
+  for(const w of lakes)w.visible=true; for(const o of off)o.visible=true; firU.uR.value=uR; renderer.shadowMap.autoUpdate=au; best.userData.on.value=1;
 }
 // ---------- ULTRA pines ----------
 // each branch is a card with a drawn spray of needles; past ~100 m a picture of the same tree on three crossed cards stands in for it
-const FIR_H=14, firU={uMid:{value:new THREE.Vector2(1e9,1e9)},uR:{value:0},uTime:windU,uSunW:{value:SUN_AT}}, firs={list:[],grid:new Map(),near:null,x:1e9,z:1e9,kit:{}};
+const FIR_H=14, firU={uMid:{value:new THREE.Vector2(1e9,1e9)},uR:{value:0},uTime:windU,uSunW:{value:SUN_AT}}, firs={kit:{}}, FIR_R=125;
 function firKit(frost){
   if(firs.kit[frost])return firs.kit[frost];
   const cw=512,ch=256,c=document.createElement('canvas');c.width=cw;c.height=ch;const g=c.getContext('2d',{willReadFrequently:true}),rn=rngFrom('fir'+frost);g.lineCap='round';
@@ -496,17 +608,19 @@ function firKit(frost){
   const map=new THREE.DataTexture(new Uint8Array(im.buffer),cw,ch);map.colorSpace=THREE.SRGBColorSpace;map.magFilter=THREE.LinearFilter;map.minFilter=THREE.LinearMipmapLinearFilter;map.generateMipmaps=true;map.anisotropy=4;map.needsUpdate=true;
   // the tree
   const P=[],N=[],U=[],C=[],I=[],v=new THREE.Vector3(),V=(p,n,u,w,k)=>{P.push(p.x,p.y,p.z);v.copy(n).normalize();N.push(v.x,v.y,v.z);U.push(u,w);C.push(k,k,k);return P.length/3-1};
-  const up=new THREE.Vector3(0,1,0),WH=27;
+  const up=new THREE.Vector3(0,1,0); let SEG=2,WM=1;
   const card=(y,az,len,droop,roll,wid,t)=>{const out=new THREE.Vector3(Math.sin(az),0,Math.cos(az)),side=new THREE.Vector3(out.z,0,-out.x),dir=out.clone().multiplyScalar(Math.cos(droop)).addScaledVector(up,-Math.sin(droop)),nrm=new THREE.Vector3().crossVectors(dir,side).normalize(),w=side.clone().multiplyScalar(Math.cos(roll)).addScaledVector(nrm,Math.sin(roll)),row=[];
-    for(let q=0;q<3;q++){const f=q/2,p=out.clone().multiplyScalar(0.02).setY(y).addScaledVector(dir,f*len).addScaledVector(up,-0.12*len*f*f);
-      for(const e of[-1,1])row.push(V(p.clone().addScaledVector(w,e*wid),out.clone().multiplyScalar(0.25+0.75*f).addScaledVector(up,0.55+0.3*t),f*0.985,0.5+e*0.5,(0.3+0.7*Math.pow(f,0.8))*(0.7+0.3*t)))}
-    for(const q of[0,2])I.push(row[q],row[q+1],row[q+2],row[q+1],row[q+3],row[q+2])};
-  for(let k=0;k<WH;k++){const t=k/(WH-1),y=FIR_H*(0.07+0.885*Math.pow(t,0.92)),R=(2.55*Math.pow(1-t,0.82)+0.22)*(0.86+rn()*0.28),m=t>0.85?4:t>0.5?5:6;
-    for(let q=0;q<m;q++){const az=k*2.4+q/m*6.283+rn()*0.5,L=R*(0.78+rn()*0.4),dr=0.55-0.95*t+rn()*0.18;card(y+rn()*0.25,az,L,dr,(rn()-0.5)*0.9,L*0.34+0.12,t);if(q%2)card(y+0.1,az+0.3,L*0.9,dr+0.08,1.35+rn()*0.4,L*0.26+0.1,t)}}
+    for(let q=0;q<=SEG;q++){const f=q/SEG,p=out.clone().multiplyScalar(0.02).setY(y).addScaledVector(dir,f*len).addScaledVector(up,-0.12*len*f*f);
+      for(const e of[-1,1])row.push(V(p.clone().addScaledVector(w,e*wid*WM),out.clone().multiplyScalar(0.25+0.75*f).addScaledVector(up,0.55+0.3*t),f*0.985,0.5+e*0.5,(0.3+0.7*Math.pow(f,0.8))*(0.7+0.3*t)))}
+    for(let q=0;q<SEG*2;q+=2)I.push(row[q],row[q+1],row[q+2],row[q+1],row[q+3],row[q+2])};
+  const make=(P,N,U,C,I)=>{const G=new THREE.BufferGeometry();G.setAttribute('position',new THREE.Float32BufferAttribute(P,3));G.setAttribute('normal',new THREE.Float32BufferAttribute(N,3));G.setAttribute('uv',new THREE.Float32BufferAttribute(U,2));G.setAttribute('color',new THREE.Float32BufferAttribute(C,3));G.setIndex(I);return G};
+  const grow=(WH,less)=>{P.length=N.length=U.length=C.length=I.length=0;
+  for(let k=0;k<WH;k++){const t=k/(WH-1),y=FIR_H*(0.07+0.885*Math.pow(t,0.92)),R=(2.55*Math.pow(1-t,0.82)+0.22)*(0.86+rn()*0.28),m=t>0.85?4:t>0.5?5:6-less;
+    for(let q=0;q<m;q++){const az=k*2.4+q/m*6.283+rn()*0.5,L=R*(0.78+rn()*0.4),dr=0.55-0.95*t+rn()*0.18;card(y+rn()*0.25,az,L,dr,(rn()-0.5)*0.9,L*0.34*(t>0.7?1/WM:1)+0.12,t);if(q%2)card(y+0.1,az+0.3,L*0.9,dr+0.08,1.35+rn()*0.4,L*0.26+0.1,t)}}
   for(const a of[0,1.05,2.1])card(FIR_H*0.9,a,FIR_H*0.1,-1.5,0,0.2,1);
   for(let q=0;q<=5;q++){const a=q/5*6.283,o=new THREE.Vector3(Math.sin(a),0,Math.cos(a)),b=P.length/3;V(o.clone().multiplyScalar(0.24).setY(-0.6),o,0.97,0.06,0.8);V(o.clone().multiplyScalar(0.03).setY(FIR_H*0.93),o,0.97,0.06,0.5);if(q<5)I.push(b,b+2,b+1,b+1,b+2,b+3)}
-  const make=(P,N,U,C,I)=>{const G=new THREE.BufferGeometry();G.setAttribute('position',new THREE.Float32BufferAttribute(P,3));G.setAttribute('normal',new THREE.Float32BufferAttribute(N,3));G.setAttribute('uv',new THREE.Float32BufferAttribute(U,2));G.setAttribute('color',new THREE.Float32BufferAttribute(C,3));G.setIndex(I);return G};
-  const geo=make(P,N,U,C,I);
+  return make(P,N,U,C,I)};
+  const geo=grow(27,0); SEG=1; WM=1.45; const mid=grow(20,1);   // mid: past 40 m, fewer and wider branches
   // its picture, for the distance
   const HW=3.2,rt=new THREE.WebGLRenderTarget(256,512,{type:THREE.HalfFloatType,generateMipmaps:true,minFilter:THREE.LinearMipmapLinearFilter,anisotropy:4}),sc=new THREE.Scene(),cam=new THREE.OrthographicCamera(-HW,HW,FIR_H*1.02,-0.3,0.1,50),bm=new THREE.MeshBasicMaterial({map,vertexColors:true,alphaTest:0.35,side:THREE.DoubleSide}),old=renderer.getClearColor(new THREE.Color()),oa=renderer.getClearAlpha();
   cam.position.z=20;sc.add(new THREE.Mesh(geo,bm));renderer.setRenderTarget(rt);renderer.setClearColor(0x1a221d,0);renderer.clear();renderer.render(sc,cam);renderer.setRenderTarget(null);renderer.setClearColor(old,oa);bm.dispose();
@@ -524,30 +638,29 @@ function firKit(frost){
       .replace('#include <opaque_fragment>','gl_FragColor=vec4(outgoingLight,diffuseColor.a);')
       .replace('#include <normal_fragment_maps>','normal=normalize(vNormal);')   // both sides of a card are lit alike
       .replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+        ${far?'reflectedLight.directDiffuse*=.4;   // a flat picture has no branches to shade each other, so take that shade off here':''}
         {vec3 L=normalize(vWp-cameraPosition);float b=pow(max(dot(L,normalize(vec3(uSunW.x,.15,uSunW.z))),0.),4.);reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(1.,.68,.42)*b*.9*uDay;}`)};return m};
-  const k={geo,mat:mat(map,false),depth:new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,map,alphaTest:0.35,side:THREE.DoubleSide}),farGeo:make(P,N,U,C,I),farMat:mat(rt.texture,true)};
+  const k={geo,mat:mat(map,false),mid,...caster(rt.texture,HW),farGeo:make(P,N,U,C,I),farMat:mat(rt.texture,true)};
   return firs.kit[frost]=k;
 }
-function plantFirs(list,frost){
-  if(firs.near){scene.remove(firs.near);firs.near.dispose();firs.near=null} firs.grid.clear();firs.x=1e9;firs.n=list.length; if(!list.length)return null;
-  const k=firKit(frost),m=firs.near=new THREE.InstancedMesh(k.geo,k.mat,1000);m.setColorAt(0,new THREE.Color(1,1,1));m.customDepthMaterial=k.depth;m.castShadow=m.receiveShadow=true;m.frustumCulled=false;m.count=0;m.userData.noAO=true;scene.add(m);
-  for(const t of list){const q=Math.floor(t.x/40)+','+Math.floor(t.z/40);if(!firs.grid.has(q))firs.grid.set(q,[]);firs.grid.get(q).push(t)}
+// the shadow of a pine is drawn from its picture too: one flat card facing the sun (at night three crossed ones, for the headlights) instead of the whole tree
+function caster(map,HW){
+  const g=new THREE.PlaneGeometry(HW*2,FIR_H*1.02+0.3).translate(0,(FIR_H*1.02-0.3)/2,0).rotateY(Math.atan2(SUN_AT.x,SUN_AT.z)).translate(SUN_AT.x*0.5,0,SUN_AT.z*0.5);
+  const hide=new THREE.MeshBasicMaterial({map,alphaTest:0.4,side:THREE.DoubleSide,colorWrite:false,depthWrite:false});   // the shadow pass takes its picture, cut-off and sides from here
+  hide.onBeforeCompile=q=>{q.vertexShader=q.vertexShader.replace('#include <begin_vertex>','vec3 transformed=vec3(0.);')};hide.customProgramCacheKey=()=>'hide';
+  return{card:g,hide,depth:new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,map,alphaTest:0.4,side:THREE.DoubleSide})}}
+function plantFirs(list,frost,night){
+  const k=firKit(frost); if(!list.length)return k;
+  field([[k.geo,40],[k.mid,FIR_R]],k.mat,list,false,{metres:FIR_R,noAO:true,noMir:true});
+  field([[night?k.farGeo:k.card,Infinity]],k.hide,list.map(t=>({...t,ry:night?t.ry:0})),true,{metres:150,noAO:true,noMir:true,depth:k.depth,plain:true});
   return k;
 }
-// refill the close-up trees as the car moves; the pictures inside the same circle switch themselves off
 const firO=new THREE.Object3D();
-function updateFirs(P){
-  const m=firs.near;if(!m)return; const cx=P.x+Math.sin(P.h)*45,cz=P.z+Math.cos(P.h)*45;if(Math.hypot(cx-firs.x,cz-firs.z)<10)return; firs.x=cx;firs.z=cz;
-  const R=105,a=Math.floor(cx/40),b=Math.floor(cz/40),got=[];for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++)for(const t of firs.grid.get((a+i)+','+(b+j))||[]){const d=Math.hypot(t.x-cx,t.z-cz);if(d<R)got.push([d,t])}
-  let lim=R;if(got.length>1000){got.sort((p,q)=>p[0]-q[0]);lim=got[1000][0];got.length=1000}
-  got.forEach(([,t],i)=>{firO.position.set(t.x,t.y,t.z);firO.rotation.y=t.ry;firO.scale.set(t.s,t.sy,t.s);firO.updateMatrix();m.setMatrixAt(i,firO.matrix);m.setColorAt(i,t.c)});
-  m.count=got.length;m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;firU.uMid.value.set(cx,cz);firU.uR.value=lim;
-}
 function buildStage(tr){
   sun.shadow.needsUpdate=true;   // new stage: redraw the cached shadow
   // textures too: a disposed shared one (signs, banners, ground detail) is simply re-uploaded when the next stage uses it
-  if(stage){scene.remove(stage);stage.traverse(o=>{if(o.userData.keep)return;o.geometry?.dispose();if(o.material&&o.material!==sharedMat){if(o.material.map?.isTexture)o.material.map.dispose();o.material.dispose?.()}})}
-  stage=new THREE.Group(); scene.add(stage); obstacles=new Map(); fogTiles=[]; lodPairs=[]; clearSkids();
+  if(stage){scene.remove(stage);stage.traverse(o=>{if(o.isInstancedMesh)o.dispose();if(o.userData.keep)return;o.geometry?.dispose();if(o.material&&o.material!==sharedMat){if(o.material.map?.isTexture)o.material.map.dispose();o.material.dispose?.()}})}
+  stage=new THREE.Group(); scene.add(stage); obstacles=new Map(); fogTiles=[]; lodPairs=[]; fields.length=0; bankLods.length=0; mirY=null; clearSkids();
   const {biome,n,px,py,pz,tx,tz,surf,heightAt}=tr, r=rngFrom(tr.code+'/look');
   // night: a dim blue moon with no shadows to draw (which pays for the headlight), stars, and a shorter, darker view that also draws less
   const night=tr.night, horizon=night?new THREE.Color(biome.sky).multiplyScalar(0.14).lerp(new THREE.Color(0x101a30),0.6):new THREE.Color(biome.sky).lerp(GOLD,LOOK.gold);
@@ -749,7 +862,7 @@ function buildStage(tr){
   const one=(geo,material,list,cast)=>{const m=new THREE.InstancedMesh(geo,material,list.length);m.castShadow=cast;m.receiveShadow=true;list.forEach((t,i)=>{dummy.position.set(t.x,t.y,t.z);dummy.rotation.set(t.rx||0,t.ry,0);dummy.scale.set(t.sx??t.s,t.sy??t.s,t.sz??t.s);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);if(t.c)m.setColorAt(i,t.c)});m.computeBoundingSphere();fogTiles.push(m);stage.add(m);return m};
   // big lists are split into 200 m tiles, each a mesh with its own bounds, so the renderer skips tiles that are off screen or outside the
   // shadow box (one mesh for the whole stage is never skipped). Tiny lists, and the crowd (animated by index, whole=true), stay one mesh
-  const instanced=(geo,material,list,cast=true,whole=false)=>{if(!list.length||!geo)return null;if(whole||list.length<=30)return one(geo,material,list,cast);
+  const instanced=(geo,material,list,cast=true,whole=false,lo=null)=>{if(!list.length||!geo)return null;if(RICH){field(lo?[[geo,24],[lo,Infinity]]:[[geo,Infinity]],material,list,cast,{range:cast?420:260});return null}if(whole||list.length<=30)return one(geo,material,list,cast);
     const tiles=new Map();for(const t of list){const k=Math.floor(t.x/200)+','+Math.floor(t.z/200);if(!tiles.has(k))tiles.set(k,[]);tiles.get(k).push(t)}
     for(const l of tiles.values())one(geo,material,l,cast);return null};
   const shade=(hex,amt)=>new THREE.Color(hex).offsetHSL((r()-0.5)*0.04,(r()-0.5)*0.1,(r()-0.5)*amt);
@@ -798,9 +911,11 @@ function buildStage(tr){
   instanced(new THREE.BoxGeometry(1.1,1,1.1).translate(0,0.5,0),mat(0x8d8a84),pillars);
   // people: dark trousers and a jacket (vertex colours keep the legs dark while the instance colour paints the jacket), and a head
   const person=sceneryGeo('Person')??mergeGeometries([tintGeo(new RoundedBoxGeometry(0.4,0.8,0.26,2,0.07).translate(0,0.4,0),0.16),tintGeo(new RoundedBoxGeometry(0.56,0.62,0.34,2,0.12).translate(0,1.08,0),1)]);
-  crowd={bodies,heads,bm:instanced(person,new THREE.MeshStandardMaterial({name:'crowd',vertexColors:true,roughness:0.85}),bodies,true,true),hm:instanced(sceneryGeo('Head')??new THREE.SphereGeometry(0.15,14,10).translate(0,1.55,0),mat(0xffffff),heads,true,true)};
+  if(RICH){const pm=new THREE.MeshStandardMaterial({name:'crowd',vertexColors:true,roughness:0.85}),head=sceneryGeo('Head')??new THREE.SphereGeometry(0.15,14,10).translate(0,1.55,0);
+    field([[person,26],[rough(person,11),Infinity]],pm,bodies,true,{hop:true,range:300});field([[head,20],[rough(head,4),Infinity]],mat(0xffffff),heads,true,{hop:true,metres:260});crowd=null}
+  else crowd={bodies,heads,bm:instanced(person,new THREE.MeshStandardMaterial({name:'crowd',vertexColors:true,roughness:0.85}),bodies,true,true),hm:instanced(sceneryGeo('Head')??new THREE.SphereGeometry(0.15,14,10).translate(0,1.55,0),mat(0xffffff),heads,true,true)};
   // they hop when the car is near, so never let the renderer skip them on stale bounds
-  for(const m of[crowd.bm,crowd.hm])if(m)m.frustumCulled=false;
+  if(crowd)for(const m of[crowd.bm,crowd.hm])if(m)m.frustumCulled=false;
 
   // where woods grow: a noise map gives patches of forest with clearings between them; Alpine trees thin out up the slopes and leave
   // the steep rock bare; the Canyon stays sparse
@@ -832,18 +947,22 @@ function buildStage(tr){
     // ploughed snow banks down both sides, lumpy, left out at bridges, crowds and where another part of the road passes close by
     // absolute-value noise gives rounded lumps with creases between them, like thrown snow
     const bn=perlin(hashStr(tr.code+'/banks')), cols=[-0.35,0.05,0.4,0.8,1.2,1.7,2.3,3,3.8,4.9,6.2], prof=[-0.2,0.22,0.6,0.88,1.02,1.05,0.95,0.75,0.5,0.22,-0.35], SUB=4, C=cols.length;
-    for(const sd of[-1,1]){const bp=[],bc=[],bu=[],bi=[],rows=n*SUB, ok=new Float32Array(rows+1);
+    for(const sd of[-1,1]){const bp=[],bc=[],bu=[],bi=[],rows=n*SUB, LEN=SUB*24, part=[], sel=[0,2,4,5,7,9,10], ok=new Float32Array(rows+1);
       for(let q=0;q<=rows;q++){const j=EX+q/SUB,a=Math.floor(j),k=Math.min(Math.round(q/SUB),n),x=px[k]+tz[k]*sd*(W+2.5),z=pz[k]-tx[k]*sd*(W+2.5);let g=!bridge[a]&&!tr.features.some(f=>Math.abs(f.i-30-k)<7)&&lim[sd>0?1:0][Math.min(a,M-1)]>W+6.5&&!zones.some(q=>Math.hypot(x-q.x,z-q.z)<q.r+2)&&!ponds.some(p=>p.i!=null&&Math.hypot(x-p.x,z-p.z)<p.r*1.05+13);   // open view over the roadside lakes
         if(g){const cx=Math.floor(x/RG),cz=Math.floor(z/RG);for(let u=-1;u<=1&&g;u++)for(let v=-1;v<=1&&g;v++)for(const h of roadGrid.get((cx+u)+','+(cz+v))||[])if(Math.abs(h-k)>9&&Math.abs(h-k)<n-9&&Math.hypot(x-px[h],z-pz[h])<W+5){g=false;break}} ok[q]=g?1:0}
       const soft=ok.map((_,q)=>{let m=1;for(let o=-9;o<=9;o++)if(!ok[clamp(q+o,0,rows)])m=Math.min(m,Math.abs(o)/10);return m});
       for(let q=0;q<=rows;q++){const j=EX+q/SUB,a=Math.floor(j),b=Math.min(a+1,M-1),f=j-a,mx=(A,B)=>A+(B-A)*f,cx=mx(ex[a],ex[b]),cz=mx(ez[a],ez[b]),cy=mx(ey[a],ey[b]),ux=mx(etx[a],etx[b]),uz=mx(etz[a],etz[b]);
         for(let c=0;c<C;c++){const o=(W+cols[c])*sd,x=cx+uz*o,z=cz-ux*o,lump=0.3+1.15*Math.abs(bn(x/2.7,z/2.7))+0.8*Math.abs(bn(x/1.2+30,z/1.2))+0.6*bn(x/15,z/15+8),e=prof[c]<0?-0.35:prof[c]*Math.max(0.15,lump)*1.75*soft[q]-(1-soft[q])*0.4;
           const base=Math.max(terrainY(x,z),cy+liftAt(o)); bp.push(x,base+e,z);bu.push(x/5,z/5);const w=clamp(0.9+e*0.12,0.8,1);bc.push(hiC.r*w,hiC.g*w,hiC.b*w);
-          if(q<rows&&c<C-1&&(soft[q]>0||soft[q+1]>0)){const v=q*C+c;sd>0?bi.push(v,v+C,v+1,v+1,v+C,v+C+1):bi.push(v,v+1,v+C,v+1,v+C+1,v+C)}}}
+          if(q<rows&&c<C-1&&(soft[q]>0||soft[q+1]>0)){const v=q*C+c;const o=(part[Math.floor(q/LEN)]??=[[],[]])[0];sd>0?o.push(v,v+C,v+1,v+1,v+C,v+C+1):o.push(v,v+1,v+C,v+1,v+C+1,v+C)}}}
+      // the coarse version for the distance: every fourth row, seven columns of eleven, on the same points
+      for(let q=0;q<rows;q+=4)if(soft[q]>0||soft[Math.min(q+4,rows)]>0){const o=part[Math.floor(q/LEN)]?.[1];if(o)for(let c=0;c<sel.length-1;c++){const a=q*C+sel[c],b=q*C+sel[c+1],e=Math.min(q+4,rows)*C;const a2=e+sel[c],b2=e+sel[c+1];sd>0?o.push(a,a2,b,b,a2,b2):o.push(a,b,a2,b,b2,a2)}}
+      for(const o of part)if(o)bi.push(...o[0]);
       const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(bp,3));g.setAttribute('color',new THREE.Float32BufferAttribute(bc,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(bu,2));g.setIndex(bi);g.computeVertexNormals();
-      const bank=new THREE.Mesh(g,snowy(new THREE.MeshStandardMaterial({vertexColors:true,map:grassTex,roughness:0.9}))); bank.name='bank'; bank.castShadow=bank.receiveShadow=true; stage.add(bank)}
+      const bank=new THREE.Mesh(g,snowy(new THREE.MeshStandardMaterial({vertexColors:true,map:grassTex,roughness:0.9})));
+      for(const o of part)if(o){const [hi,lo]=o.map(I=>{const m=new THREE.Mesh(share(g,I),bank.material);m.name='bank';m.castShadow=m.receiveShadow=true;m.userData.solo=true;stage.add(m);return m}),b=hi.geometry.boundingSphere.center;lo.castShadow=false;bankLods.push({hi,lo,x:b.x,z:b.z})}}
   }
-  const kindA=trees.filter(t=>!t.kind), kindB=trees.filter(t=>t.kind); if(RICH)plantFirs([],false);
+  const kindA=trees.filter(t=>!t.kind), kindB=trees.filter(t=>t.kind);
   // darker, needle-covered ground under the trees (at most four steps per terrain point)
   const under=new Uint8Array(NX*(nz+1));
   for(const t of trees){const v=gIdx(t.x,t.z);if(under[v]++<4)for(let k=0;k<3;k++)tc[v*3+k]*=0.88}
@@ -861,7 +980,7 @@ function buildStage(tr){
   const lodTiles=(geo,farGeo,m,list,cast)=>{if(!farGeo||list.length<=30){instanced(geo,m,list,cast);return}
     const tiles=new Map();for(const t of list){const k=Math.floor(t.x/200)+','+Math.floor(t.z/200);if(!tiles.has(k))tiles.set(k,[]);tiles.get(k).push(t)}
     for(const l of tiles.values())lodPairs.push([one(geo,m,l,cast),one(farGeo,m,l,false)])};
-  const isFar=t=>LITE||quality==='low'||ds[gIdx(t.x,t.z)]>40, lod=(near,far,farthest,m,list,cast)=>{instanced(near,m,list.filter(t=>!isFar(t)),cast);lodTiles(far??near,farthest||null,m,list.filter(t=>isFar(t)&&!t.far),cast);if(farthest!==false)instanced(farthest??far??near,m,list.filter(t=>t.far),false)};
+  const isFar=t=>LITE||quality==='low'||ds[gIdx(t.x,t.z)]>40, lod=(near,far,farthest,m,list,cast)=>{if(RICH){field([[near,9],[far,farthest===false?40:26],[farthest||null,Infinity]],m,list,cast!==false);return}instanced(near,m,list.filter(t=>!isFar(t)),cast);lodTiles(far??near,farthest||null,m,list.filter(t=>isFar(t)&&!t.far),cast);if(farthest!==false)instanced(farthest??far??near,m,list.filter(t=>t.far),false)};
   // far pines and spruces skip the trunk: their branches reach the ground
   const TL=(n,bare)=>[T(n),sceneryGeo(n+'TrunkLo'),bare?false:null], BL=n=>[B(n),sceneryGeo(n+'LeavesLo','soft'),sceneryGeo(n+'LeavesFar','soft')];
   if(biome.blob){
@@ -881,7 +1000,7 @@ function buildStage(tr){
       const alp=biome.name==='Alpine',broad=alp||!scenery?[]:all.filter(t=>Math.abs(Math.sin(t.x*12.99+t.z*78.23)*43758.5)%1<0.35),set=new Set(broad),pines=(alp?all:trees).filter(t=>!set.has(t));
       broad.forEach(t=>t.c=shade(0x4f7a32,0.1)); if(broad.length){lod(...BL('Broadleaf'),leaf(0.03),broad); lod(...TL('Broadleaf'),bark(0x5e4632),broad)}
       const fr=rngFrom(tr.code+'/firs');pines.forEach(t=>{const w=0.78+fr()*0.4;t.c=new THREE.Color(w*(0.96+fr()*0.1),w,w*(0.94+fr()*0.12));t.s*=0.92;t.sy*=0.94});
-      const k=plantFirs(pines,alp),tiles=new Map();
+      const k=plantFirs(pines,alp,night),tiles=new Map();
       for(const t of pines){const q=Math.floor(t.x/200)+','+Math.floor(t.z/200);if(!tiles.has(q))tiles.set(q,[]);tiles.get(q).push(t)}
       for(const l of tiles.values()){const m=one(k.farGeo,k.farMat,l,false);m.userData.noAO=m.userData.keep=true}
     } else if(scenery){
@@ -915,7 +1034,7 @@ function buildStage(tr){
     instanced(grassGeo??tuft,grassGeo?windy(new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.9,side:THREE.DoubleSide}),0.18,0.1):windy(mat(0xffffff),0.12),tufts,false);
     // low shrubs between the verge and the tree line, tinted from the ground and the trees
     const treeC=new THREE.Color(biome.blob?0x9aa77a:biome.tree), bushes=place(260,W+7,70,(x,y,z)=>{const s=0.55+r()*0.8;return{x,y:groundY(x,z,0.9*s)-0.15,z,s,sy:s*(0.6+r()*0.2),ry:r()*6.3,c:groundAt(x,z).lerp(treeC,0.55).multiplyScalar(1.05+r()*0.3)}});
-    instanced(sceneryGeo(LITE||quality==='low'?'BushLo':'Bush','soft')??shadeByHeight(organic(new THREE.IcosahedronGeometry(1.1,2),0.16,21),-0.6,0.9,0.55),leaf(0.02),bushes);
+    instanced(sceneryGeo(LITE||quality==='low'?'BushLo':'Bush','soft')??shadeByHeight(organic(new THREE.IcosahedronGeometry(1.1,2),0.16,21),-0.6,0.9,0.55),leaf(0.02),bushes,true,false,RICH?sceneryGeo('BushLo','soft'):null);
   } else if(scenery){   // Alpine: sparse dry grass poking up through the snow, so the white verge still reads at speed
     const straw=new THREE.Color(0xa8986a), stalks=place(ULTRA?300:LITE?700:quality==='ultra'?2200:isHi()?1400:900,W+1.5,30,(x,y,z)=>({x,y:y+0.02,z,s:0.4+r()*0.45,ry:r()*6.3,c:straw.clone().multiplyScalar(0.8+r()*0.4)}));
     instanced(sceneryGeo('Grass','up'),windy(new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.9,side:THREE.DoubleSide}),0.18,0.1),stalks,false);
@@ -935,7 +1054,7 @@ function buildStage(tr){
     const vc=(r=0.85,name='')=>new THREE.MeshStandardMaterial({name,vertexColors:true,roughness:r});
     if(LITE)ferns.length=heads.length=stems.length=0;
     instanced(sceneryGeo('Fern','soft'),windy(new THREE.MeshStandardMaterial({name:'fern',vertexColors:true,roughness:0.85,side:THREE.DoubleSide}),0.06,0.1),ferns,false);
-    instanced(sceneryGeo('Log'),vc(0.95,'log'),logs); instanced(sceneryGeo('Stump'),vc(0.95,'stump'),stumps);
+    instanced(sceneryGeo('Log'),vc(0.95,'log'),logs,true,false,RICH?rough(sceneryGeo('Log'),14):null); instanced(sceneryGeo('Stump'),vc(0.95,'stump'),stumps,true,false,RICH?rough(sceneryGeo('Stump'),9):null);
     instanced(sceneryGeo('FlowerStems','up'),new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide}),stems,false);
     instanced(sceneryGeo('FlowerHeads','up'),new THREE.MeshStandardMaterial({name:'flower',vertexColors:true,roughness:0.7,side:THREE.DoubleSide}),heads,false);
     const gold=new THREE.Color(0xd9a032); instanced(sceneryGeo('FlowerEyes','up'),new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.8}),heads.map(h=>({...h,c:gold})),false);
@@ -956,12 +1075,12 @@ function buildStage(tr){
   // faceted, part-buried stones with their own shade each, instead of smooth grey blobs
   const stoneC=new THREE.Color(biome.blob?0xa2633a:0x8f8c86), rocks=place(280,W+2.5,40,(x,y,z)=>{const s=0.4+r()*1.8;return{x,y:groundY(x,z,0.8*s)-0.18*s,z,s,sy:s*(0.55+r()*0.35),ry:r()*6.3,c:stoneC.clone().offsetHSL((r()-0.5)*0.03,(r()-0.5)*0.05,(r()-0.5)*0.12)}});
   // two sculpted stones from Blender, a rounded boulder and a flatter layered slab, every other rock
-  const rockGeo=sceneryGeo('Rock'), rock2=sceneryGeo('Rock2')??rockGeo, pebbleGeo=sceneryGeo('RockLo')??rockGeo;
+  const rockGeo=sceneryGeo('Rock'), rock2=sceneryGeo('Rock2')??rockGeo, pebbleGeo=sceneryGeo('RockLo')??rockGeo, rockLo=RICH?sceneryGeo('RockLo'):null, rock2Lo=RICH?sceneryGeo('Rock2Lo'):null;
   // Alpine: snow settles on the upward faces; the vertex colour cancels the grey stone so the product comes out white
-  if(rockGeo&&biome.name==='Alpine')for(const g of new Set([rockGeo,rock2])){const nm=g.attributes.normal,cl=g.attributes.color,k=new THREE.Color(0xf2f6fa); k.setRGB(k.r/stoneC.r,k.g/stoneC.g,k.b/stoneC.b);
+  if(rockGeo&&biome.name==='Alpine')for(const g of new Set([rockGeo,rock2,rockLo,rock2Lo].filter(Boolean))){const nm=g.attributes.normal,cl=g.attributes.color,k=new THREE.Color(0xf2f6fa); k.setRGB(k.r/stoneC.r,k.g/stoneC.g,k.b/stoneC.b);
     for(let i=0;i<nm.count;i++){const t=clamp((nm.getY(i)-0.78)/0.12,0,1);cl.setXYZ(i,cl.getX(i)+(k.r-cl.getX(i))*t,cl.getY(i)+(k.g-cl.getY(i))*t,cl.getZ(i)+(k.b-cl.getZ(i))*t)}}
   const rockMat=new THREE.MeshStandardMaterial({name:'rock',color:0xffffff,vertexColors:!!rockGeo,roughness:0.85,flatShading:!rockGeo});
-  instanced(rockGeo??organic(new THREE.IcosahedronGeometry(1,1),0.28,11),rockMat,rocks.filter((t,i)=>!rockGeo||i%2===0)); instanced(rock2,rockMat,rocks.filter((t,i)=>rockGeo&&i%2===1));
+  instanced(rockGeo??organic(new THREE.IcosahedronGeometry(1,1),0.28,11),rockMat,rocks.filter((t,i)=>!rockGeo||i%2===0),true,false,rockLo); instanced(rock2,rockMat,rocks.filter((t,i)=>rockGeo&&i%2===1),true,false,rock2Lo);
   rocks.forEach(t=>solid(t.x,t.z,0.85*t.s));
   // outcrops: big stones half sunk wherever the land is steep (Alpine ridges, Forest hillsides, the foot of Canyon cliffs), so slopes show bare rock
   if(rockGeo){const cr=rngFrom(tr.code+'/crags'), crags=[];
@@ -969,7 +1088,7 @@ function buildStage(tr){
       if(ds[gIdx(x,z)]<W+20||slopeAt(x,z)<0.4||zones.some(q=>Math.hypot(x-q.x,z-q.z)<q.r+6))continue;
       const s=3+cr()*cr()*7; crags.push({x,y:groundY(x,z,s)-0.3*s,z,s,sy:s*(0.6+cr()*0.5),ry:cr()*6.3,rx:(cr()-0.5)*0.3,c:stoneC.clone().offsetHSL((cr()-0.5)*0.03,(cr()-0.5)*0.05,(cr()-0.5)*0.12)})}
     const bare=biome.name==='Alpine';   // Alpine crags stay bare grey (fresh copies without the snow caps): dark rock showing through the white slopes
-    instanced(bare?sceneryGeo('Rock'):rockGeo,rockMat,crags.filter((t,i)=>i%2===0)); instanced(bare?sceneryGeo('Rock2'):rock2,rockMat,crags.filter((t,i)=>i%2===1)); crags.forEach(t=>solid(t.x,t.z,0.85*t.s))}
+    instanced(bare?sceneryGeo('Rock'):rockGeo,rockMat,crags.filter((t,i)=>i%2===0),true,false,RICH&&bare?sceneryGeo('RockLo'):rockLo); instanced(bare?sceneryGeo('Rock2'):rock2,rockMat,crags.filter((t,i)=>i%2===1),true,false,RICH&&bare?sceneryGeo('Rock2Lo'):rock2Lo); crags.forEach(t=>solid(t.x,t.z,0.85*t.s))}
   // loose stones thrown to the edges of gravel roads, so the edge isn't one clean line; too small to hit
   if(rockGeo){const pebbles=[],gravelC=new THREE.Color(SURF.gravel.col).lerp(stoneC,0.8);
     for(let j=EX;j<=EX+n;j++){if(surf[j-EX]!=='gravel'||bridge[j]||r()>(ULTRA?0.1:LITE?0.3:isHi()?0.7:0.3))continue;
@@ -1007,7 +1126,7 @@ function buildStage(tr){
     for(let k=i-6;k<=i+6;k++){const off=W+2.7,x=px[k]+tz[k]*off*s,z=pz[k]-tx[k]*off*s;
       bales.push({x,y:groundY(x,z,1)+0.2,z,s:1,ry:Math.atan2(tx[k],tz[k])+(r()-0.5)*0.12,c:new THREE.Color(0xd6bd72).offsetHSL((r()-0.5)*0.02,0,(r()-0.5)*0.08)}); solid(x,z,0.6)}
   }
-  instanced(sceneryGeo('Bale')??organic(new RoundedBoxGeometry(0.55,0.42,1.15,2,0.07),0.03,31),Object.assign(vmat(0xffffff,!!sceneryGeo('Bale')),{name:'bale'}),bales);
+  instanced(sceneryGeo('Bale')??organic(new RoundedBoxGeometry(0.55,0.42,1.15,2,0.07),0.03,31),Object.assign(vmat(0xffffff,!!sceneryGeo('Bale')),{name:'bale'}),bales,true,false,RICH&&sceneryGeo('Bale')?rough(sceneryGeo('Bale'),9):null);
   // start area: event gazebos and a row of flags, so the stage opens like an event rather than a test scene
   const at=(k,off,s)=>[px[k]+tz[k]*off*s,pz[k]-tx[k]*off*s], flagC=[0xff7a1a,0x1c1e22,0xf2eee6].map(c=>new THREE.Color(c));
   for(const [k,s,col] of[[tr.start-2,-1,0x1c1e22],[tr.start+4,-1,0xf2eee6],[tr.start+1,1,0x1c1e22]]){
@@ -1044,6 +1163,7 @@ function buildStage(tr){
     const geo=new THREE.BufferGeometry(); geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3)); geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2)); geo.setIndex(idx); geo.computeVertexNormals();
     const line=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({map:tex,roughness:0.8,polygonOffset:true,polygonOffsetFactor:-2,side:THREE.DoubleSide})); line.receiveShadow=true; stage.add(line); }
   arch(tr,tr.start+4,'START'); tr.cps.forEach((i,k)=>arch(tr,i,'SPLIT '+(k+1))); arch(tr,tr.finish,'FINISH',true);
+  if(RICH){tile(terrain,180);tile(road,180);batchProps()}
 }
 const signCache={};
 function signTexture(type){
@@ -1166,7 +1286,7 @@ if(RICH){const L=24,g=new THREE.CylinderGeometry(0.12,3.4,L,40,1,true).translate
     fragmentShader:'uniform float uAmt;varying vec3 vN,vV;varying float vT,vH;void main(){float e=abs(dot(normalize(vN),normalize(vV)));gl_FragColor=vec4(vec3(1.,.86,.62)*uAmt*.2*pow(1.-vT,3.)*smoothstep(0.,1.1,vH)*smoothstep(0.,.03,vT)*smoothstep(0.,.75,e),1.);}'});
   for(const x of[-0.55,0.55]){const o=new THREE.Mesh(g,m);o.position.set(x,0.68,2.25);o.rotation.x=0.02;o.renderOrder=3;o.userData.noAO=true;carRoot.add(o);shafts.push(o)}
   // the contact-shading pass redraws the scene as solid shapes: keep the beams and the needle cards out of it
-  const hide=gtao.overrideVisibility;gtao.overrideVisibility=function(){hide.call(this);scene.traverse(o=>{if(o.userData.noAO)o.visible=false})}}
+  const hide=gtao.overrideVisibility;gtao.overrideVisibility=function(){hide.call(this);const c=camera.position;scene.traverse(o=>{if(o.userData.noAO){o.visible=false;return}const b=o.userData.solo&&o.geometry.boundingSphere;if(b&&b.center.distanceTo(c)-b.radius>110)o.visible=false})}}   // and skip land too far off for shading that is a metre wide to show
 // ULTRA: snow packs onto the tail, sills and arches as you drive on it (cake 0 to 1), in patches that grow
 let cake=0; const cakeU={uCake:{value:0},uToCar:{value:new THREE.Matrix4()}};
 function caked(m){if(!RICH)return m; m.customProgramCacheKey=()=>'caked';
@@ -1300,7 +1420,7 @@ function numberTexture(plate){   // plate: the white door panel; without it, jus
     for(const o of [...body.children])if(!keep.has(o.material)){body.remove(o);o.geometry.dispose()}
     // ~130 parts become one mesh per material (about 10), so the car costs ~20 draw calls a frame with its shadow instead of ~260
     g.scene.updateMatrixWorld(true); const parts=new Map();
-    g.scene.traverse(o=>{if(!o.isMesh)return;const m=byName[o.material.name]??black, geo=(o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone()).applyMatrix4(o.matrixWorld);
+    g.scene.traverse(o=>{if(!o.isMesh)return;const m=byName[o.material.name]??black, geo=unpack(o).applyMatrix4(o.matrixWorld);
       for(const k of Object.keys(geo.attributes))if(k!=='position'&&k!=='normal')geo.deleteAttribute(k); if(!geo.attributes.normal)geo.computeVertexNormals();
       if(!parts.has(m))parts.set(m,[]); parts.get(m).push(geo)});
     for(const [m,list] of parts){const o=new THREE.Mesh(mergeGeometries(list),m);o.castShadow=o.receiveShadow=true;body.add(o)}
@@ -1513,7 +1633,8 @@ const SKIDS=2400, skidMesh=new THREE.InstancedMesh(new THREE.PlaneGeometry(0.34,
 for(let i=0;i<SKIDS;i++)skidMesh.setColorAt(i,skidK.setRGB(1,1,1));
 skidMesh.frustumCulled=false; scene.add(skidMesh); let skidNext=0, skidDist=0;
 const sk=new THREE.Object3D();
-function clearSkids(){sk.position.set(0,-9999,0);sk.updateMatrix();for(let i=0;i<SKIDS;i++)skidMesh.setMatrixAt(i,sk.matrix);skidMesh.instanceMatrix.needsUpdate=true}
+let skidAll=true;   // everything changed: send the whole buffer
+function clearSkids(){skidAll=true;sk.position.set(0,-9999,0);sk.updateMatrix();for(let i=0;i<SKIDS;i++)skidMesh.setMatrixAt(i,sk.matrix);skidMesh.instanceMatrix.needsUpdate=true}
 function updateSkids(dt){
   const sliding=Math.abs(car.vr)>2.5||(car.hand&&Math.abs(car.vf)>3);
   const rolling=(car.surf==='gravel'||car.surf==='snow')&&Math.hypot(car.vx,car.vz)>2;
@@ -1525,7 +1646,7 @@ function updateSkids(dt){
   for(const s of[-0.95,0.95]){
     sk.position.set(car.x+fz*s-fx*1.35-bx,car.y+0.04,car.z-fx*s-fz*1.35-bz);
     sk.rotation.set(-car.pitch,Math.atan2(car.vx,car.vz),0,'YXZ'); sk.scale.set(RICH&&car.surf==='snow'?1.35:1,1,len); sk.updateMatrix();   // tilt with the slope so marks don't sink into hills
-    skidMesh.setMatrixAt(skidNext,sk.matrix); skidMesh.setColorAt(skidNext,skidK.setRGB(sliding?1:0.6,car.surf==='snow'?1:0,0)); skidNext=(skidNext+1)%SKIDS;
+    skidMesh.setMatrixAt(skidNext,sk.matrix); skidMesh.setColorAt(skidNext,skidK.setRGB(sliding?1:0.6,car.surf==='snow'?1:0,0)); if(!skidAll){skidMesh.instanceMatrix.addUpdateRange(skidNext*16,16);skidMesh.instanceColor.addUpdateRange(skidNext*3,3)} skidNext=(skidNext+1)%SKIDS;
   }
   skidMesh.instanceMatrix.needsUpdate=true; skidMesh.instanceColor.needsUpdate=true;
 }
@@ -1997,9 +2118,9 @@ function frame(now){
   if(ULTRA&&fpsN===1)liteMats();   // also catches anything added after the stage was built
   for(const m of fogTiles)m.visible=camera.position.distanceTo(m.boundingSphere.center)-m.boundingSphere.radius<(scene.fog?.far??1e9);
   for(const [a,b] of lodPairs){const near=carRoot.position.distanceTo(a.boundingSphere.center)-a.boundingSphere.radius<LOD_D;a.visible&&=near;b.visible&&=!near}
-  if(RICH){aimRays();updateFirs(P);carRoot.updateMatrixWorld();cakeU.uToCar.value.copy(carRoot.matrixWorld).invert()}
+  if(RICH){aimRays();firU.uMid.value.set(camera.position.x,camera.position.z);firU.uR.value=FIR_R;updateFields(now/1000);carRoot.updateMatrixWorld();cakeU.uToCar.value.copy(carRoot.matrixWorld).invert()}
   if(RICH)drawMirror();
-  if(LITE)renderer.render(scene,camera); else composer.render();   // LITE draws straight to the screen: no full-screen effect passes
+  if(LITE)renderer.render(scene,camera); else composer.render(); if(skidAll){skidAll=false;skidMesh.instanceMatrix.clearUpdateRanges();skidMesh.instanceColor.clearUpdateRanges()}   // LITE draws straight to the screen: no full-screen effect passes
 }
 renderer.setAnimationLoop(frame);
-window.__skid={get track(){return track},planLine,ensureAudio,get audio(){return audio},get scene(){return scene},placeCar,setQuality,car,cam:camera,makeTrack,keys,get race(){return race},get state(){return state},startStage,encodeCustom,ed,openEditor,drawEditor};   // handle for automated tests
+window.__skid={updateFields,fields,get track(){return track},planLine,ensureAudio,get audio(){return audio},get scene(){return scene},placeCar,setQuality,car,cam:camera,makeTrack,keys,get race(){return race},get state(){return state},startStage,encodeCustom,ed,openEditor,drawEditor};   // handle for automated tests

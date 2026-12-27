@@ -10,8 +10,8 @@
 <link rel="preload" href="vendor/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" id="css" href="styles/game.css">
 <!-- three.js r160 and the font are kept in vendor/ (not loaded from other sites), so school web filters can't slow or block them -->
-<link rel="modulepreload" href="vendor/three/build/three.module.js">
-<script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js","three/addons/":"./vendor/three/jsm/"}}</script>
+<link rel="modulepreload" href="./vendor/three/three-e834554f.min.js">
+<script type="importmap">{"imports":{"three":"./vendor/three/three-e834554f.min.js","three/addons/utils/BufferGeometryUtils.js":"./vendor/three/three-e834554f.min.js","three/addons/geometries/RoundedBoxGeometry.js":"./vendor/three/three-e834554f.min.js","three/addons/postprocessing/EffectComposer.js":"./vendor/three/three-e834554f.min.js","three/addons/postprocessing/RenderPass.js":"./vendor/three/three-e834554f.min.js","three/addons/postprocessing/GTAOPass.js":"./vendor/three/three-e834554f.min.js","three/addons/postprocessing/UnrealBloomPass.js":"./vendor/three/three-e834554f.min.js","three/addons/postprocessing/OutputPass.js":"./vendor/three/three-e834554f.min.js","three/addons/postprocessing/ShaderPass.js":"./vendor/three/three-e834554f.min.js","three/addons/loaders/GLTFLoader.js":"./vendor/three/three-e834554f.min.js"}}</script>
 </head>
 <body class="loading">
 <div id="bolt" aria-hidden="true"></div>
@@ -82,7 +82,11 @@
 const v=await fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():Date.now()).then(t=>String(t).trim()).catch(()=>Date.now());
 document.getElementById('css').href='styles/game.css?v='+v;
 // start the big downloads now, alongside three.js, rather than one after another
-window.skidPre={};for(const n of['scenery','car'])skidPre[n]=fetch('models/'+n+'.glb?v='+v).then(r=>r.ok?r.arrayBuffer():Promise.reject(Error(r.status)));
+// (packed copies, a third to a half of the size; the plain .glb if the browser can't unpack them or they don't arrive)
+const get=u=>fetch(u+'?v='+v).then(r=>r.ok?r:Promise.reject(Error(r.status)));
+const model=async n=>{if(window.DecompressionStream)try{return await new Response((await get('models/'+n+'.bin')).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()}catch(e){console.warn('packed '+n+' not used',e)}
+  return (await get('models/'+n+'.glb')).arrayBuffer()};
+window.skidPre={};for(const n of['scenery','car'])skidPre[n]=model(n);
 import('./js/game.js?v='+v);
 </script>
 </body>

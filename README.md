@@ -56,7 +56,7 @@ On an iPad or another touchscreen, controls appear on the screen: left and right
 
 ## Run it yourself
 
-There is no build step. Any static file server works:
+There is no build step to play or host it. Any static file server works:
 
 ```
 npx serve .
@@ -77,9 +77,11 @@ To host your own copy, put this folder in a public GitHub repository, then Setti
 | `models/scenery.glb` | the trees (pine, spruce, broadleaf, acacia), grass, bushes, rocks, forest-floor plants and spectators, made in Blender |
 | `tools/build_scenery.py` | the Blender script that builds and exports the scenery models |
 | `tools/build_car.py` | the Blender script that builds and exports the car (`blender --background --python tools/build_car.py`) |
+| `tools/build_three.mjs` | makes the trimmed three.js; run it again when `game.js` starts using a new part of three.js |
+| `tools/slim_glb.mjs` | packs the models (`models/*.bin`); run it again after exporting from Blender |
 | `docs/` | the images on this page |
 
-three.js (version 0.160) loads from the jsDelivr CDN, so there is nothing to install.
+three.js (version 0.160) is kept in `vendor/three`, so there is nothing to install. The page loads a trimmed copy with only the parts the game uses.
 
 ## Known limits
 
