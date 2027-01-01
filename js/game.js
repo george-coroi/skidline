@@ -2064,8 +2064,10 @@ function frame(now){
   const P={x:L(prev.x,car.x),y:L(prev.y,car.y),z:L(prev.z,car.z),h:L(prev.h,car.h),pitch:L(prev.pitch,car.pitch)};
   if(al===1)Object.assign(prev,P);
   carRoot.position.set(P.x,P.y,P.z); carRoot.rotation.y=P.h; carRoot.rotation.x=-P.pitch;
-  activeBody.rotation.z=clamp(-car.vr*0.012-car.yawV*Math.abs(car.vf)*0.0025,-0.12,0.12);
-  activeBody.rotation.x=clamp(-car.throttle*0.02,-0.05,0.05);
+  // the body leans on its springs: it eases over, so a tapped key never tips it in a single frame
+  const ease=1-Math.exp(-10*dt), lean=activeBody.rotation;
+  lean.z+=(clamp(-car.vr*0.012-car.yawV*Math.abs(car.vf)*0.0025,-0.12,0.12)-lean.z)*ease;
+  lean.x+=(clamp(-car.throttle*0.02,-0.05,0.05)-lean.x)*ease;
   brakeMat.emissiveIntensity=(car.brake>0&&car.vf>0.5)||car.hand?3:track?.night?1.4:RICH?0.5:0.2;   // tail lights are on at night
   fronts.forEach(p=>p.rotation.y=car.steer*0.45); spins.forEach(s=>s.rotation.x+=car.vf*dt/(0.41*CARS[carType].ws));
   updateDust(dt); updateSkids(dt); updateAudio();
@@ -2118,7 +2120,7 @@ function frame(now){
   if(ULTRA&&fpsN===1)liteMats();   // also catches anything added after the stage was built
   for(const m of fogTiles)m.visible=camera.position.distanceTo(m.boundingSphere.center)-m.boundingSphere.radius<(scene.fog?.far??1e9);
   for(const [a,b] of lodPairs){const near=carRoot.position.distanceTo(a.boundingSphere.center)-a.boundingSphere.radius<LOD_D;a.visible&&=near;b.visible&&=!near}
-  if(RICH){aimRays();firU.uMid.value.set(camera.position.x,camera.position.z);firU.uR.value=FIR_R;updateFields(now/1000);carRoot.updateMatrixWorld();cakeU.uToCar.value.copy(carRoot.matrixWorld).invert()}
+  if(RICH){aimRays();firU.uMid.value.set(camera.position.x,camera.position.z);firU.uR.value=FIR_R;updateFields(now/1000);carRoot.updateMatrixWorld();cakeU.uToCar.value.copy(activeBody.matrixWorld).invert();cakeU.uToCar.value.elements[13]+=activeBody.position.y}   // measured from the leaning body, not the chassis, or the snow slides over the paint
   if(RICH)drawMirror();
   if(LITE)renderer.render(scene,camera); else composer.render(); if(skidAll){skidAll=false;skidMesh.instanceMatrix.clearUpdateRanges();skidMesh.instanceColor.clearUpdateRanges()}   // LITE draws straight to the screen: no full-screen effect passes
 }
